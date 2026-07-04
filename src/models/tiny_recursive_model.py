@@ -363,14 +363,15 @@ class TinyRecursiveModel(nn.Module):
         mlp_ratio=4,
         ffn_multiplier=None,
         max_seq_len=2048,
-        n_latent_recursions=6,  # n in the paper
-        n_improvement_cycles=2,  # T in the paper
+        n_latent_recursions=2,  # reduced loops for performance
+        n_improvement_cycles=1,  # lighter improvement cycle
         dropout=0.0,
         adapter_dropout=0.0,
         adapter_every_k=2,
-        numerical_input_dim=0,
+        numerical_input_dim=1,
         use_task_adapter=False,
         use_checkpoint=False,
+        use_less_is_more=False,
         ema_decay=0.0,
         tie_embeddings=False,
     ):
@@ -381,6 +382,7 @@ class TinyRecursiveModel(nn.Module):
         self.n_latent_recursions = n_latent_recursions
         self.n_improvement_cycles = n_improvement_cycles
         self.use_checkpoint = use_checkpoint
+        self.use_less_is_more = use_less_is_more
 
         # Embeddings
         self.token_emb = nn.Embedding(vocab_size, dim)
@@ -508,16 +510,23 @@ class TinyRecursiveModel(nn.Module):
     def latent_recursion(self, x, y, z, num_emb=None):
         """
         Single recursion cycle:
-        1. Update z n times given (x, y, z)
+        1. Update z given (x, y, z)
         2. Update y once given (y, z)
         """
         z_prev = z
-        for _ in range(self.n_latent_recursions):
+        if self.use_less_is_more:
             combined = self.combine_xyz(torch.cat([x, y, z], dim=-1))
             delta_z = self.net(combined)
             z = z + self.z_gate * delta_z
             if num_emb is not None:
                 z = self.num_fusion(z, num_emb)
+        else:
+            for _ in range(self.n_latent_recursions):
+                combined = self.combine_xyz(torch.cat([x, y, z], dim=-1))
+                delta_z = self.net(combined)
+                z = z + self.z_gate * delta_z
+                if num_emb is not None:
+                    z = self.num_fusion(z, num_emb)
 
         combined_yz = self.combine_yz(torch.cat([y, z], dim=-1))
         y = self.net(combined_yz)

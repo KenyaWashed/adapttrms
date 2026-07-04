@@ -53,6 +53,7 @@ def get_custom_model(model_type, **kwargs):
             "adapter_every_k",
             "use_task_adapter",
             "use_checkpoint",
+            "use_less_is_more",
             "ema_decay",
             "numerical_input_dim",
         }
