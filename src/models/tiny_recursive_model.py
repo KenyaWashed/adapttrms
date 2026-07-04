@@ -3,6 +3,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 import math
+from torch.utils.checkpoint import checkpoint
 from types import SimpleNamespace
 
 
@@ -77,17 +78,20 @@ class NumericalProjector(nn.Module):
     """Embed auxiliary numeric values directly into the model latent space."""
     def __init__(self, dim, hidden_dim=None, input_dim=1):
         super().__init__()
+        self.input_dim = input_dim
         hidden_dim = hidden_dim if hidden_dim is not None else max(1, dim // 4)
         self.net = nn.Sequential(
             nn.Linear(input_dim, hidden_dim),
             nn.SiLU(),
             nn.Linear(hidden_dim, dim),
         )
+        self.gate = nn.Linear(dim, dim, bias=False)
 
     def forward(self, x):
         if x.dim() == 2:
             x = x.unsqueeze(-1)
-        return self.net(x)
+        numeric = self.net(x)
+        return numeric * torch.sigmoid(self.gate(numeric))
 
 
 class NumericalFusion(nn.Module):
@@ -100,9 +104,11 @@ class NumericalFusion(nn.Module):
             nn.SiLU(),
             nn.Linear(hidden_dim, dim),
         )
+        self.gate = nn.Linear(dim, dim, bias=False)
 
     def forward(self, z, num_emb):
-        return self.net(torch.cat([z, num_emb], dim=-1))
+        fused = self.net(torch.cat([z, num_emb], dim=-1))
+        return z + torch.sigmoid(self.gate(z)) * fused
 
 
 class RotaryEmbedding(nn.Module):
@@ -156,34 +162,47 @@ class SwiGLU(nn.Module):
 
 
 class CausalSelfAttention(nn.Module):
-    """Multi-head causal self-attention with RoPE"""
-    def __init__(self, dim, n_heads, max_seq_len=512, dropout=0.0):
+    """Multi-head causal self-attention with RoPE and optional GQA"""
+    def __init__(self, dim, n_heads, n_kv_heads=None, max_seq_len=512, dropout=0.0):
         super().__init__()
         assert dim % n_heads == 0
         self.n_heads = n_heads
         self.head_dim = dim // n_heads
+        self.n_kv_heads = n_kv_heads if n_kv_heads is not None else n_heads
+        assert self.n_kv_heads <= n_heads
+        assert dim % self.n_kv_heads == 0
+        self.use_grouped_q = self.n_kv_heads != self.n_heads
 
-        self.qkv = nn.Linear(dim, 3 * dim, bias=False)
+        if self.use_grouped_q:
+            self.q_proj = nn.Linear(dim, dim, bias=False)
+            self.kv_proj = nn.Linear(dim, 2 * self.n_kv_heads * self.head_dim, bias=False)
+        else:
+            self.qkv = nn.Linear(dim, 3 * dim, bias=False)
         self.proj = nn.Linear(dim, dim, bias=False)
         self.rope = RotaryEmbedding(self.head_dim, max_seq_len)
 
-        # Dropouts
         self.attn_dropout = nn.Dropout(dropout) if dropout and dropout > 0.0 else nn.Identity()
         self.resid_dropout = nn.Dropout(dropout) if dropout and dropout > 0.0 else nn.Identity()
 
-        # Causal mask
         mask = torch.triu(torch.ones(max_seq_len, max_seq_len), diagonal=1).bool()
         self.register_buffer('mask', mask)
 
     def forward(self, x):
         B, T, C = x.shape
-
-        qkv = self.qkv(x)
-        q, k, v = qkv.split(C, dim=-1)
-
-        q = q.view(B, T, self.n_heads, self.head_dim).transpose(1, 2)
-        k = k.view(B, T, self.n_heads, self.head_dim).transpose(1, 2)
-        v = v.view(B, T, self.n_heads, self.head_dim).transpose(1, 2)
+        if self.use_grouped_q:
+            q = self.q_proj(x).view(B, T, self.n_heads, self.head_dim).transpose(1, 2)
+            kv = self.kv_proj(x).view(B, T, self.n_kv_heads, 2, self.head_dim)
+            k, v = kv.unbind(dim=-2)
+            k = k.unsqueeze(1).expand(-1, self.n_heads, -1, -1, -1)
+            v = v.unsqueeze(1).expand(-1, self.n_heads, -1, -1, -1)
+            k = k.reshape(B, self.n_heads, T, self.head_dim)
+            v = v.reshape(B, self.n_heads, T, self.head_dim)
+        else:
+            qkv = self.qkv(x)
+            q, k, v = qkv.split(C, dim=-1)
+            q = q.view(B, T, self.n_heads, self.head_dim).transpose(1, 2)
+            k = k.view(B, T, self.n_heads, self.head_dim).transpose(1, 2)
+            v = v.view(B, T, self.n_heads, self.head_dim).transpose(1, 2)
 
         cos, sin = self.rope(x)
         q, k = apply_rotary_pos_emb(q, k, cos, sin)
@@ -212,23 +231,27 @@ class TransformerBlock(nn.Module):
         alpha=1.0,
         beta=1.0,
         rezero_init=False,
+        n_kv_heads=None,
+        ffn_multiplier=None,
+        use_task_adapter=True,
     ):
         super().__init__()
         self.beta = beta
         self.rezero_init = rezero_init
         self.norm1 = RMSNorm(dim)
-        self.attn = CausalSelfAttention(dim, n_heads, max_seq_len, dropout=dropout)
+        self.attn = CausalSelfAttention(dim, n_heads, n_kv_heads=n_kv_heads, max_seq_len=max_seq_len, dropout=dropout)
         self.norm2 = RMSNorm(dim)
-        self.mlp = SwiGLU(dim, dim * mlp_ratio, dropout=dropout)
+        hidden_dim = int(ffn_multiplier * dim) if ffn_multiplier is not None else int((8.0 / 3.0) * dim)
+        self.mlp = SwiGLU(dim, hidden_dim, dropout=dropout)
         self.dropout = nn.Dropout(dropout) if dropout and dropout > 0.0 else nn.Identity()
-        self.is_adapter_layer = is_adapter_layer
-        self.adapter = MixtureOfAdapters(dim, num_experts=4, hidden_dim=max(1, dim // 4), dropout=adapter_dropout) if is_adapter_layer else None
-        self.adapter_scalar = nn.Parameter(torch.zeros(1)) if is_adapter_layer else None
+        self.is_adapter_layer = is_adapter_layer and use_task_adapter
+        self.adapter = MixtureOfAdapters(dim, num_experts=4, hidden_dim=max(1, dim // 4), dropout=adapter_dropout) if self.is_adapter_layer else None
+        self.adapter_scalar = nn.Parameter(torch.zeros(1)) if self.is_adapter_layer else None
 
         if self.rezero_init:
             self.alpha = nn.Parameter(torch.zeros(1))
         else:
-            self.alpha = alpha
+            self.alpha = nn.Parameter(torch.tensor(alpha))
         self.drop_path = DropPath()
 
     def forward(self, x, drop_prob: float = 0.0):
@@ -258,7 +281,7 @@ class TransformerBlock(nn.Module):
 class TinyRecursiveNetwork(nn.Module):
     """
     The core tiny network used in TRM.
-    This supports depth scaling, interleaved adapters, DeepNorm, and LayerDrop.
+    This supports depth scaling, interleaved adapters, DeepNorm, LayerDrop, and optional checkpointing.
     """
     def __init__(
         self,
@@ -270,11 +293,16 @@ class TinyRecursiveNetwork(nn.Module):
         dropout=0.0,
         adapter_dropout=0.0,
         adapter_every_k=2,
+        n_kv_heads=None,
+        ffn_multiplier=None,
+        use_task_adapter=True,
+        use_checkpoint=False,
     ):
         super().__init__()
         assert n_layers > 0, "n_layers must be positive"
         self.n_layers = n_layers
         self.adapter_every_k = adapter_every_k
+        self.use_checkpoint = use_checkpoint
 
         deepnorm_alpha = (2 * n_layers) ** 0.25
         deepnorm_beta = (2 * n_layers) ** -0.25
@@ -291,6 +319,9 @@ class TinyRecursiveNetwork(nn.Module):
                 alpha=deepnorm_alpha,
                 beta=deepnorm_beta,
                 rezero_init=(layer_idx % 2 == 1),
+                n_kv_heads=n_kv_heads,
+                ffn_multiplier=ffn_multiplier,
+                use_task_adapter=use_task_adapter,
             )
             for layer_idx in range(n_layers)
         ])
@@ -299,7 +330,10 @@ class TinyRecursiveNetwork(nn.Module):
     def forward(self, x):
         for layer_idx, layer in enumerate(self.layers):
             p = 0.15 * layer_idx / max(1, self.n_layers - 1)
-            x = layer(x, drop_prob=p)
+            if self.use_checkpoint and self.training:
+                x = checkpoint(layer, x, drop_prob=p)
+            else:
+                x = layer(x, drop_prob=p)
         return self.norm(x)
 
 
@@ -324,14 +358,21 @@ class TinyRecursiveModel(nn.Module):
         vocab_size,
         dim=768,
         n_heads=12,
+        n_kv_heads=None,
         n_layers=4,
         mlp_ratio=4,
+        ffn_multiplier=None,
         max_seq_len=2048,
         n_latent_recursions=6,  # n in the paper
-        n_improvement_cycles=3,  # T in the paper
+        n_improvement_cycles=2,  # T in the paper
         dropout=0.0,
-        tie_embeddings=False,
+        adapter_dropout=0.0,
+        adapter_every_k=2,
+        numerical_input_dim=0,
+        use_task_adapter=False,
         use_checkpoint=False,
+        ema_decay=0.0,
+        tie_embeddings=False,
     ):
         super().__init__()
         self.dim = dim
@@ -339,11 +380,16 @@ class TinyRecursiveModel(nn.Module):
         self.max_seq_len = max_seq_len
         self.n_latent_recursions = n_latent_recursions
         self.n_improvement_cycles = n_improvement_cycles
+        self.use_checkpoint = use_checkpoint
 
         # Embeddings
         self.token_emb = nn.Embedding(vocab_size, dim)
         self.pos_emb = nn.Embedding(max_seq_len, dim)
         self.emb_dropout = nn.Dropout(dropout) if dropout and dropout > 0.0 else nn.Identity()
+
+        self.numerical_input_dim = numerical_input_dim
+        self.num_projector = NumericalProjector(dim, input_dim=numerical_input_dim)
+        self.num_fusion = NumericalFusion(dim)
 
         # Single tiny network (key insight: one network is better than two)
         effective_n_layers = n_layers * 2
@@ -354,8 +400,12 @@ class TinyRecursiveModel(nn.Module):
             mlp_ratio,
             max_seq_len,
             dropout=dropout,
-            adapter_dropout=dropout,
-            adapter_every_k=2,
+            adapter_dropout=adapter_dropout,
+            adapter_every_k=adapter_every_k,
+            n_kv_heads=n_kv_heads,
+            ffn_multiplier=ffn_multiplier,
+            use_task_adapter=use_task_adapter,
+            use_checkpoint=use_checkpoint,
         )
 
         # Projection layers for combining x, y, z
@@ -371,9 +421,10 @@ class TinyRecursiveModel(nn.Module):
         # Learnable initial states for y and z
         self.y_init = nn.Parameter(torch.randn(1, 1, dim) * 0.02)
         self.z_init = nn.Parameter(torch.randn(1, 1, dim) * 0.02)
+        self.z_gate = nn.Parameter(torch.tensor(1.0 / math.sqrt(max(1, n_latent_recursions))))
+        self.ema_decay = ema_decay
 
         self.tie_embeddings = tie_embeddings
-        self.use_checkpoint = use_checkpoint
 
         self._init_weights()
 
@@ -385,15 +436,25 @@ class TinyRecursiveModel(nn.Module):
                 pass
 
     def _init_weights(self):
+        init_std = 0.02 / math.sqrt(max(1, self.net.n_layers))
+        output_std = 0.02 / math.sqrt(self.dim)
+
         for module in self.modules():
             if isinstance(module, nn.Linear):
-                torch.nn.init.normal_(module.weight, mean=0.0, std=0.02)
+                if module is self.output_head or module is self.halt_head:
+                    torch.nn.init.normal_(module.weight, mean=0.0, std=output_std)
+                else:
+                    torch.nn.init.normal_(module.weight, mean=0.0, std=init_std)
             elif isinstance(module, nn.Embedding):
                 torch.nn.init.normal_(module.weight, mean=0.0, std=0.02)
 
         for module in self.modules():
             if isinstance(module, TransformerBlock) and module.beta != 1.0:
-                module.attn.proj.weight.data.mul_(module.beta)
+                if hasattr(module.attn, 'proj'):
+                    module.attn.proj.weight.data.mul_(module.beta)
+                if hasattr(module.attn, 'q_proj'):
+                    module.attn.q_proj.weight.data.mul_(module.beta)
+                    module.attn.kv_proj.weight.data.mul_(module.beta)
                 module.mlp.w2.weight.data.mul_(module.beta)
                 module.mlp.w3.weight.data.mul_(module.beta)
 
@@ -444,46 +505,56 @@ class TinyRecursiveModel(nn.Module):
 
         return [{'params': params, 'lr': lr} for lr, params in groups.items()]
 
-    def latent_recursion(self, x, y, z):
+    def latent_recursion(self, x, y, z, num_emb=None):
         """
         Single recursion cycle:
         1. Update z n times given (x, y, z)
         2. Update y once given (y, z)
         """
-        # Latent reasoning: update z n times
+        z_prev = z
         for _ in range(self.n_latent_recursions):
             combined = self.combine_xyz(torch.cat([x, y, z], dim=-1))
-            z = self.net(combined)
+            delta_z = self.net(combined)
+            z = z + self.z_gate * delta_z
+            if num_emb is not None:
+                z = self.num_fusion(z, num_emb)
 
-        # Refine prediction: update y given (y, z)
         combined_yz = self.combine_yz(torch.cat([y, z], dim=-1))
         y = self.net(combined_yz)
 
+        if self.ema_decay > 0.0:
+            z = self.ema_decay * z_prev + (1.0 - self.ema_decay) * z
+
         return y, z
 
-    def deep_recursion(self, x, y, z, use_grad=True):
+    def deep_recursion(self, x, y, z, use_grad=True, num_emb=None):
         """
         Deep recursion with T improvement cycles.
         First T-1 cycles without gradients, last cycle with gradients.
         """
         if not use_grad:
-            # All cycles without gradients (inference)
             with torch.no_grad():
                 for _ in range(self.n_improvement_cycles):
-                    y, z = self.latent_recursion(x, y, z)
+                    y, z = self.latent_recursion(x, y, z, num_emb=num_emb)
             return y.detach(), z.detach()
 
-        # T-1 cycles without gradients
         with torch.no_grad():
             for _ in range(self.n_improvement_cycles - 1):
-                y, z = self.latent_recursion(x, y, z)
+                y, z = self.latent_recursion(x, y, z, num_emb=num_emb)
 
-        # Last cycle with gradients
-        y, z = self.latent_recursion(x, y, z)
-
+        y, z = self.latent_recursion(x, y, z, num_emb=num_emb)
         return y.detach(), z.detach(), self.output_head(y), self.halt_head(y.mean(dim=1))
 
-    def forward(self, input_ids, attention_mask=None, targets=None, n_supervision_steps=4, **kwargs):
+    def forward(
+        self,
+        input_ids,
+        attention_mask=None,
+        targets=None,
+        n_supervision_steps=4,
+        numerical_values=None,
+        numerical_mask=None,
+        **kwargs,
+    ):
         """
         Forward pass with deep supervision.
 
@@ -491,6 +562,8 @@ class TinyRecursiveModel(nn.Module):
             input_ids: [B, T] input token IDs
             attention_mask: optional [B, T] attention mask
             targets: [B, T] target token IDs (for training)
+            numerical_values: optional numeric features [B, T, F]
+            numerical_mask: optional numeric mask [B, T]
             n_supervision_steps: number of deep supervision steps
 
         Returns:
@@ -506,32 +579,33 @@ class TinyRecursiveModel(nn.Module):
             attention_mask = attention_mask[:, :T].unsqueeze(-1).to(dtype=x.dtype, device=x.device)
             x = x * attention_mask
 
-        # Initialize y and z
+        num_emb = None
+        if numerical_values is not None:
+            num_emb = self.num_projector(numerical_values[:, :T])
+            if numerical_mask is not None:
+                numerical_mask = numerical_mask[:, :T].unsqueeze(-1).to(dtype=num_emb.dtype, device=num_emb.device)
+                num_emb = num_emb * numerical_mask
+            x = x + num_emb
+
         y = self.y_init.expand(B, T, -1).clone().to(dtype=x.dtype, device=x.device)
         z = self.z_init.expand(B, T, -1).clone().to(dtype=x.dtype, device=x.device)
 
         if targets is None:
-            # Inference: just run deep recursion
-            y, z = self.deep_recursion(x, y, z, use_grad=False)
+            y, z = self.deep_recursion(x, y, z, use_grad=False, num_emb=num_emb)
             return SimpleNamespace(logits=self.output_head(y))
 
-        # Ensure targets match input length
         targets = targets[:, :T].clamp(0, self.vocab_size - 1)
 
-        # Training with deep supervision
         total_loss = 0.0
-
         for step in range(n_supervision_steps):
-            y, z, logits, halt_logit = self.deep_recursion(x, y, z, use_grad=True)
+            y, z, logits, halt_logit = self.deep_recursion(x, y, z, use_grad=True, num_emb=num_emb)
 
-            # Cross-entropy loss for token prediction
             ce_loss = F.cross_entropy(
                 logits.view(-1, self.vocab_size),
                 targets.reshape(-1),
                 ignore_index=-100
             )
 
-            # Halting loss (simplified ACT)
             with torch.no_grad():
                 preds = logits.argmax(dim=-1)
                 mask = (targets != -100)
