@@ -114,8 +114,9 @@ class Inferencer:
         stopping_criteria = StoppingCriteriaList([StopStrCriteria(tokenizer=self.dataset_reader.tokenizer, 
                                                                 stop_str='\n', answer_start=answer_start)])
         assert option_num == 1
+        base_model = self.accelerator.unwrap_model(self.model)
         with torch.no_grad():
-            res = self.model.generate(
+            res = base_model.generate(
                 input_ids=input_ids.squeeze(1),  # remove the dim of option_num
                 attention_mask=input_atten_mask.squeeze(1),
                 pad_token_id=self.dataset_reader.tokenizer.pad_token_id,
