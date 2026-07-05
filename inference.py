@@ -56,8 +56,10 @@ class Inferencer:
         bsz, option_num, seq_len = input_ids.shape
         if self.option_num is not None:
             assert option_num == self.option_num
+
+        base_model = self.accelerator.unwrap_model(self.model)
         with torch.no_grad():
-            output = self.model(
+            output = base_model(
                 input_ids=input_ids.reshape(bsz * option_num, seq_len),
                 attention_mask=input_atten_mask.reshape(bsz * option_num, seq_len),
             )
@@ -72,21 +74,17 @@ class Inferencer:
         targets = input_ids[:, :, 1:].unsqueeze(-1)
 
         vocab_size = None
-        if hasattr(self.model, 'vocab_size'):
-            vocab_size = self.model.vocab_size
-        elif hasattr(self.model, 'config') and hasattr(self.model.config, 'vocab_size'):
-            vocab_size = self.model.config.vocab_size
+        if hasattr(base_model, 'vocab_size'):
+            vocab_size = base_model.vocab_size
+        elif hasattr(base_model, 'config') and hasattr(base_model.config, 'vocab_size'):
+            vocab_size = base_model.config.vocab_size
 
+        loss_mask = loss_mask[:, :, 1:]
         if vocab_size is not None:
             invalid_target = targets >= vocab_size
             if invalid_target.any():
-                loss_mask = loss_mask[:, :, 1:]
                 loss_mask = loss_mask.masked_fill(invalid_target.squeeze(-1), 0)
                 targets = targets.clamp(max=vocab_size - 1)
-            else:
-                loss_mask = loss_mask[:, :, 1:]
-        else:
-            loss_mask = loss_mask[:, :, 1:]
 
         # (bsz, option_num, seq_len-1, vocab_size)
         logit_probs = torch.nn.functional.log_softmax(logits.float(), dim=-1)
@@ -94,16 +92,16 @@ class Inferencer:
         # (bsz, option_num, seq_len-1,1), squeeze to (bsz, option_num, seq_len-1), loss mask to (bsz, option_num, answer_len)
         loss = - torch.gather(logit_probs, -1, targets).squeeze(-1) * loss_mask
 
-        # (bsz, option_num)
-        loss = loss.sum(-1) / loss_mask.sum(-1)
+        safe_den = loss_mask.sum(-1).clamp(min=1)
+        loss = loss.sum(-1) / safe_den
 
         # (bsz,)
-        preds = torch.argmin(loss, dim=-1).tolist()
+        preds = torch.argmin(loss, dim=-1).detach().cpu().tolist()
         normed_loss = torch.nn.functional.normalize(loss, p=1, dim=-1)
         
         # roughly get pred_probs for all classes
         pred_probs = 2/option_num - normed_loss
-        pred_probs = pred_probs.tolist()
+        pred_probs = pred_probs.detach().cpu().tolist()
         labels = labels.squeeze(-1).tolist()
         assert len(labels) == len(preds)
         return {"preds": preds, "labels": labels, "pred_probs": pred_probs}
