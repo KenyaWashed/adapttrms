@@ -200,16 +200,14 @@ def main(cfg):
 
     accelerator = Accelerator()
     # load model once and run for many tasks
-    if cfg.model_type == 'custom' and cfg.model_parallel:
-        print('Warning: custom model does not support distributed model_parallel; forcing model_parallel=False.')
-        cfg.model_parallel = False
-
     model = hu.instantiate(cfg.model).half()
     total_params = sum(p.numel() for p in model.parameters())
     print(f'Model parameter count: {total_params:,}')
     if cfg.model_type == "custom" or not cfg.model_parallel:
         model = model.to(accelerator.device)
-        print('map whole custom model to local GPU')
+        print('Mapped model to the local GPU for this process.')
+    else:
+        print('Using Accelerate distributed setup for multi-GPU execution.')
     model = accelerator.prepare(model)
     model = model.eval()
 

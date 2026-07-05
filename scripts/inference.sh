@@ -1,3 +1,10 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd -- "$SCRIPT_DIR/.." && pwd)"
+cd "$REPO_ROOT"
+
 DOMAIN=$1
 MODEL=$2
 ADD_BOS=$3
@@ -36,9 +43,7 @@ echo "MODEL_PARALLEL: ${MODEL_PARALLEL}"
 echo "N_GPU: ${N_GPU}"
 
 if [ ${MODEL_TYPE} == 'custom' ]; then
-    echo "Custom model detected; forcing single-GPU inference and disabling model_parallel."
-    MODEL_PARALLEL=false
-    N_GPU=1
+    echo "Custom model detected; using the requested GPU configuration for distributed execution."
 fi
 
 if [ ${N_GPU} == '8' ]; then
