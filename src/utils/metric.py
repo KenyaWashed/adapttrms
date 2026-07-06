@@ -14,8 +14,13 @@ def _get_ner_pipeline():
         _NER_PIPELINE_ATTEMPTED = True
         try:
             from transformers import pipeline
-            # Force CPU (device=-1) because the GPUs are already loaded with the main model.
-            _NER_PIPELINE = pipeline('ner', grouped_entities=True, device=-1)
+            # Force CPU so it doesn't compete with the main model for VRAM.
+            # Use aggregation_strategy (replaces deprecated grouped_entities).
+            _NER_PIPELINE = pipeline(
+                'ner',
+                aggregation_strategy='simple',
+                device='cpu',
+            )
         except Exception as e:
             print(f"\n[WARNING] Failed to load fallback NER pipeline: {e}")
             _NER_PIPELINE = None

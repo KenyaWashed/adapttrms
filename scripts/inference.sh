@@ -71,6 +71,18 @@ for arg in "$@"; do
     esac
 done
 
+# ── Resolve checkpoint_path to absolute ──────────────────────────────────────
+# CRITICAL: hydra.run.dir=/tmp changes cwd BEFORE Python code runs.
+# Relative paths like ./checkpoints/... would be resolved as /tmp/checkpoints/...
+# We must convert to absolute path HERE in the shell, before that happens.
+if [ "${CHECKPOINT_PATH}" != 'null' ] && [ "${CHECKPOINT_PATH}" != 'None' ] && [ -n "${CHECKPOINT_PATH}" ]; then
+    if [[ "${CHECKPOINT_PATH}" != /* ]]; then
+        # It's a relative path — resolve it from the repo root
+        CHECKPOINT_PATH="$(realpath "${CHECKPOINT_PATH}" 2>/dev/null || echo "${REPO_ROOT}/${CHECKPOINT_PATH}")"
+        echo "[inference.sh] Resolved checkpoint to absolute path: ${CHECKPOINT_PATH}"
+    fi
+fi
+
 # ── Task mapping ─────────────────────────────────────────────────────────────
 if   [ "${DOMAIN}" == 'biomedicine' ]; then TASK='MQP+PubMedQA+RCT+USMLE+ChemProt'
 elif [ "${DOMAIN}" == 'finance' ];     then TASK='NER+FPB+FiQA_SA+Headline+ConvFinQA'
