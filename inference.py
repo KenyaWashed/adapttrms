@@ -205,22 +205,22 @@ class Inferencer:
             logger.info("copied outputs to local: %s", local_dir)
             print("downloaded pred to:", dest_out)
             print("downloaded eval res to:", dest_res)
-                # If the task is NER, print the contents of the downloaded files for diagnosis
-                try:
-                    if getattr(self.cfg, 'task_name', '').upper() == 'NER':
-                        print('---- START OF DOWNLOADED PRED FILE ----')
-                        with open(dest_out, 'r', encoding='utf-8') as df:
-                            for line in df:
-                                print(line.rstrip())
-                        print('---- END OF DOWNLOADED PRED FILE ----')
+            # If the task is NER, print the contents of the downloaded files for diagnosis
+            try:
+                if getattr(self.cfg, 'task_name', '').upper() == 'NER':
+                    print('---- START OF DOWNLOADED PRED FILE ----')
+                    with open(dest_out, 'r', encoding='utf-8') as df:
+                        for line in df:
+                            print(line.rstrip())
+                    print('---- END OF DOWNLOADED PRED FILE ----')
 
-                        print('---- START OF DOWNLOADED RES FILE ----')
-                        with open(dest_res, 'r', encoding='utf-8') as rf:
-                            for line in rf:
-                                print(line.rstrip())
-                        print('---- END OF DOWNLOADED RES FILE ----')
-                except Exception as e:
-                    logger.warning('failed to print downloaded files for diagnosis: %s', str(e))
+                    print('---- START OF DOWNLOADED RES FILE ----')
+                    with open(dest_res, 'r', encoding='utf-8') as rf:
+                        for line in rf:
+                            print(line.rstrip())
+                    print('---- END OF DOWNLOADED RES FILE ----')
+            except Exception as e:
+                logger.warning('failed to print downloaded files for diagnosis: %s', str(e))
             # If entity-level F1 exists and is zero, save a small sample for inspection
             try:
                 if float(scores.get('entity_level_f1', 0.0)) == 0.0:
