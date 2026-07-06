@@ -6,14 +6,18 @@ import math
 
 # Lazy-loaded HF NER pipeline for fallback entity extraction
 _NER_PIPELINE = None
+_NER_PIPELINE_ATTEMPTED = False
 
 def _get_ner_pipeline():
-    global _NER_PIPELINE
-    if _NER_PIPELINE is None:
+    global _NER_PIPELINE, _NER_PIPELINE_ATTEMPTED
+    if not _NER_PIPELINE_ATTEMPTED:
+        _NER_PIPELINE_ATTEMPTED = True
         try:
             from transformers import pipeline
-            _NER_PIPELINE = pipeline('ner', grouped_entities=True)
-        except Exception:
+            # Force CPU (device=-1) because the GPUs are already loaded with the main model.
+            _NER_PIPELINE = pipeline('ner', grouped_entities=True, device=-1)
+        except Exception as e:
+            print(f"\n[WARNING] Failed to load fallback NER pipeline: {e}")
             _NER_PIPELINE = None
     return _NER_PIPELINE
 
