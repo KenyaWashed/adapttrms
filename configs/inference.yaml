@@ -1,7 +1,19 @@
-model_name: ??? # hf model name or custom model type
-task_name: ??? # a string concatenating all the evaluation tasks using `+`
-model_type: huggingface # set to 'custom' to load a custom model via get_model_by_name
-vocab_size: 50000 # vocabulary size for custom models (e.g., TinyRecursiveModel)
+model_name: ???          # HF model name OR 'tiny_recursive' for custom model
+task_name: ???           # tasks joined with '+', e.g. 'NER+FPB'
+model_type: huggingface  # 'huggingface' | 'custom'
+vocab_size: 50000        # vocabulary size (50000 for tiny_recursive + GPT-2 tokenizer)
+
+# Path to a trained TinyRecursiveModel checkpoint (.pt file).
+# Set to null when using a HuggingFace model (model_type=huggingface).
+checkpoint_path: null
+
+# Architecture fields — must match the values used during training
+# (only used when model_type=custom)
+dim: 256
+n_heads: 4
+n_layers: 2
+n_latent_recursions: 3
+n_improvement_cycles: 2
 tokenizer_name: ${model_name} # override tokenizer source when using a custom model
 output_dir: /tmp/output # for saving the prediction files
 res_dir: /tmp/res # for saving the evaluation scores of each task
@@ -31,3 +43,9 @@ model:
   cache_dir: ${cache_dir}
   trust_remote_code: true
   model_parallel: ${model_parallel}
+  checkpoint_path: ${checkpoint_path}
+  dim: ${dim}
+  n_heads: ${n_heads}
+  n_layers: ${n_layers}
+  n_latent_recursions: ${n_latent_recursions}
+  n_improvement_cycles: ${n_improvement_cycles}

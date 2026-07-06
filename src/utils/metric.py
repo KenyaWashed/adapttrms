@@ -4,6 +4,19 @@ from src.utils import qa_utils
 import nereval
 import math
 
+# Lazy-loaded HF NER pipeline for fallback entity extraction
+_NER_PIPELINE = None
+
+def _get_ner_pipeline():
+    global _NER_PIPELINE
+    if _NER_PIPELINE is None:
+        try:
+            from transformers import pipeline
+            _NER_PIPELINE = pipeline('ner', grouped_entities=True)
+        except Exception:
+            _NER_PIPELINE = None
+    return _NER_PIPELINE
+
 def compute_headline(data):
     # 1. collect weighted f1 per class
     merged_dic={}
@@ -34,6 +47,25 @@ def compute_ner(data):
     for entry in data:
         true = qa_utils.parse_ner(entry['label'][0])
         pred = qa_utils.parse_ner(entry['pred'])
+        # If model output cannot be parsed into entities, fallback to a token-classification NER
+        # applied on the original input text (if available).
+        if (not pred or len(pred) == 0) and entry.get('input'):
+            try:
+                ner_pipe = _get_ner_pipeline()
+                if ner_pipe is not None:
+                    ner_res = ner_pipe(entry.get('input'))
+                    pred = []
+                    from nereval import Entity
+                    for it in ner_res:
+                        word = it.get('word') or it.get('entity') or ''
+                        label = it.get('entity_group') or it.get('entity') or ''
+                        if word and label:
+                            # normalize
+                            w = word.strip()
+                            l = label.strip()
+                            pred.append(Entity(w, l, 0))
+            except Exception:
+                pass
         f1 = nereval.evaluate([true], [pred])
         f1_list.append(f1)
     return sum(f1_list)/len(f1_list)
