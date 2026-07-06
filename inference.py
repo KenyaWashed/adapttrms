@@ -7,6 +7,7 @@ import hydra.utils as hu
 import hydra
 import json
 import os
+import shutil
 from src.utils.cache_util import BufferedJsonWriter, BufferedJsonReader
 from accelerate import Accelerator
 
@@ -188,6 +189,28 @@ class Inferencer:
         
         print("saved pred to: ", self.output_file)
         print("saved eval res to: ", self.res_file)
+        # If NER task, also copy outputs to a local folder (use cfg.local_output_dir or cwd)
+        try:
+            local_dir = getattr(self.cfg, 'local_output_dir', None)
+            if local_dir is None:
+                local_dir = os.getcwd()
+            if (hasattr(self.dataset_reader, 'task') and getattr(self.dataset_reader.task, 'metric', '').upper() == 'NER') or (str(self.cfg.task_name).upper() == 'NER'):
+                os.makedirs(local_dir, exist_ok=True)
+                shutil.copy(self.output_file, os.path.join(local_dir, os.path.basename(self.output_file)))
+                shutil.copy(self.res_file, os.path.join(local_dir, os.path.basename(self.res_file)))
+                logger.info("copied outputs to local: %s", local_dir)
+                print("downloaded pred to:", os.path.join(local_dir, os.path.basename(self.output_file)))
+                print("downloaded eval res to:", os.path.join(local_dir, os.path.basename(self.res_file)))
+                # If score is zero, save a small sample for inspection
+                if float(scores.get('entity_level_f1', 0.0)) == 0.0:
+                    sample = data[:5]
+                    sample_path = os.path.join(local_dir, f'sample_{os.path.basename(self.output_file)}')
+                    with open(sample_path, 'w') as sf:
+                        sf.write(json.dumps(sample, indent=2) + "\n")
+                    logger.warning("NER score is 0. Saved first 5 preds to %s for inspection", sample_path)
+                    print("Saved sample preds to:", sample_path)
+        except Exception as e:
+            logger.warning("failed to copy outputs locally: %s", str(e))
         for path in glob.glob(f"{self.output_file}tmp_*.bin"):
             os.remove(path)
         return data
