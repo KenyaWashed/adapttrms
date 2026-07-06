@@ -189,26 +189,33 @@ class Inferencer:
         
         print("saved pred to: ", self.output_file)
         print("saved eval res to: ", self.res_file)
-        # If NER task, also copy outputs to a local folder (use cfg.local_output_dir or cwd)
+        # Copy outputs to a local folder (use cfg.local_output_dir or Kaggle working dir if available)
         try:
             local_dir = getattr(self.cfg, 'local_output_dir', None)
             if local_dir is None:
-                local_dir = os.getcwd()
-            if (hasattr(self.dataset_reader, 'task') and getattr(self.dataset_reader.task, 'metric', '').upper() == 'NER') or (str(self.cfg.task_name).upper() == 'NER'):
-                os.makedirs(local_dir, exist_ok=True)
-                shutil.copy(self.output_file, os.path.join(local_dir, os.path.basename(self.output_file)))
-                shutil.copy(self.res_file, os.path.join(local_dir, os.path.basename(self.res_file)))
-                logger.info("copied outputs to local: %s", local_dir)
-                print("downloaded pred to:", os.path.join(local_dir, os.path.basename(self.output_file)))
-                print("downloaded eval res to:", os.path.join(local_dir, os.path.basename(self.res_file)))
-                # If score is zero, save a small sample for inspection
+                if 'KAGGLE_KERNEL_RUN_TYPE' in os.environ or os.path.exists('/kaggle/working'):
+                    local_dir = '/kaggle/working'
+                else:
+                    local_dir = os.getcwd()
+            os.makedirs(local_dir, exist_ok=True)
+            dest_out = os.path.join(local_dir, os.path.basename(self.output_file))
+            dest_res = os.path.join(local_dir, os.path.basename(self.res_file))
+            shutil.copy(self.output_file, dest_out)
+            shutil.copy(self.res_file, dest_res)
+            logger.info("copied outputs to local: %s", local_dir)
+            print("downloaded pred to:", dest_out)
+            print("downloaded eval res to:", dest_res)
+            # If entity-level F1 exists and is zero, save a small sample for inspection
+            try:
                 if float(scores.get('entity_level_f1', 0.0)) == 0.0:
                     sample = data[:5]
                     sample_path = os.path.join(local_dir, f'sample_{os.path.basename(self.output_file)}')
                     with open(sample_path, 'w') as sf:
                         sf.write(json.dumps(sample, indent=2) + "\n")
-                    logger.warning("NER score is 0. Saved first 5 preds to %s for inspection", sample_path)
+                    logger.warning("entity_level_f1 is 0. Saved first 5 preds to %s for inspection", sample_path)
                     print("Saved sample preds to:", sample_path)
+            except Exception:
+                pass
         except Exception as e:
             logger.warning("failed to copy outputs locally: %s", str(e))
         for path in glob.glob(f"{self.output_file}tmp_*.bin"):
