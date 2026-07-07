@@ -331,13 +331,16 @@ class TinyRecursiveNetwork(nn.Module):
         for layer_idx, layer in enumerate(self.layers):
             p = 0.15 * layer_idx / max(1, self.n_layers - 1)
             if self.use_checkpoint and self.training:
-                # torch.utils.checkpoint.checkpoint does NOT accept extra kwargs;
-                # bind drop_prob via a closure so only `x` is passed as positional arg.
+                # use_reentrant=True: classic checkpoint mode — does not recompute
+                # tensors for strict metadata comparison, so it is safe with
+                # non-deterministic ops like DropPath (uses torch.rand).
+                # use_reentrant=False would raise CheckpointError because DropPath
+                # produces different random tensors on the recompute pass.
                 import functools
                 x = checkpoint(
                     functools.partial(layer, drop_prob=p),
                     x,
-                    use_reentrant=False,
+                    use_reentrant=True,
                 )
             else:
                 x = layer(x, drop_prob=p)
