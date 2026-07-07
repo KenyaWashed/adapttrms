@@ -30,6 +30,42 @@ class StopStrCriteria(StoppingCriteria):
         sequences = self.tokenizer.batch_decode(input_ids[:, self.answer_start:])
         return all(self.stop_str in seq for seq in sequences)
 
+
+class TaskAwareStopCriteria(StoppingCriteria):
+    """
+    [FIX Cause F] Task-aware stopping criterion.
+
+    For NER (and other list-generating tasks), stop_str='\n' is too aggressive
+    because the correct answer is a comma-separated entity list that may span
+    many tokens before the first newline. This class:
+      - Respects the original stop_str for non-NER tasks.
+      - For NER, only stops on '\n' if at least min_answer_tokens have been
+        generated (prevents stopping after the very first token) AND the decoded
+        answer ends with '\n'.
+    """
+    def __init__(self, tokenizer, stop_str, answer_start, task_name="", min_answer_tokens=5):
+        self.stop_str = stop_str
+        self.tokenizer = tokenizer
+        self.answer_start = answer_start
+        self.task_name = task_name.upper()
+        self.min_answer_tokens = min_answer_tokens
+
+    def __call__(self, input_ids: torch.LongTensor, scores: torch.FloatTensor):
+        # Number of tokens generated so far
+        n_generated = input_ids.shape[1] - self.answer_start
+        sequences = self.tokenizer.batch_decode(input_ids[:, self.answer_start:])
+
+        if self.task_name == "NER":
+            # [FIX Cause F] For NER: only stop if we have generated enough tokens
+            # AND the newline appears at the very end of the output (true completion),
+            # not in the middle of the entity list.
+            if n_generated < self.min_answer_tokens:
+                return False
+            # Allow stopping only when EVERY sequence ends with the stop string
+            return all(seq.rstrip(' ').endswith(self.stop_str) for seq in sequences)
+        else:
+            return all(self.stop_str in seq for seq in sequences)
+
 class Inferencer:
     def __init__(self, cfg, accelerator, model) -> None:
         self.dataset_reader = hu.instantiate(cfg.dataset_reader)
@@ -110,8 +146,15 @@ class Inferencer:
     def completion_losses(self, input_ids, input_atten_mask, labels):
         bsz, option_num, seq_len = input_ids.shape
         answer_start = int(input_atten_mask.shape[-1])
-        stopping_criteria = StoppingCriteriaList([StopStrCriteria(tokenizer=self.dataset_reader.tokenizer, 
-                                                                stop_str='\n', answer_start=answer_start)])
+        # [FIX Cause F] Use TaskAwareStopCriteria instead of the blunt StopStrCriteria
+        # so NER output is not truncated after the first newline token.
+        stopping_criteria = StoppingCriteriaList([TaskAwareStopCriteria(
+            tokenizer=self.dataset_reader.tokenizer,
+            stop_str='\n',
+            answer_start=answer_start,
+            task_name=getattr(self.dataset_reader.task, '__class__', type(self.dataset_reader.task)).__name__,
+            min_answer_tokens=5,
+        )])
         assert option_num == 1
         base_model = self.accelerator.unwrap_model(self.model)
         with torch.no_grad():
@@ -122,6 +165,8 @@ class Inferencer:
                 max_length=min(self.max_length, answer_start + self.generate_max_len),
                 do_sample=False,
                 stopping_criteria=stopping_criteria,
+                # [FIX Cause D] Pass tokenizer so model can extract numerical values
+                tokenizer=self.dataset_reader.tokenizer,
             )
         pred_ids = res[:, answer_start:]
         preds = []

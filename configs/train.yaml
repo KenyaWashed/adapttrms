@@ -21,11 +21,13 @@ max_length: 1024        # total tokens per example  (prompt + answer)
 generate_max_len: 128   # tokens reserved for generation during tokenisation
 
 # ── Model architecture ────────────────────────────────────────────────
-dim: 256
-n_heads: 4
-n_layers: 2
+# [FIX Cause G] Scale up from dim=256/4h/2L to dim=384/6h/3L for more
+# generation capacity needed by NER and ConvFinQA free-text tasks.
+dim: 384
+n_heads: 6
+n_layers: 3
 n_latent_recursions: 3
-n_improvement_cycles: 2
+n_improvement_cycles: 3
 dropout: 0.1
 adapter_dropout: 0.0
 use_task_adapter: true
@@ -33,20 +35,20 @@ use_checkpoint: true    # gradient checkpointing saves ~30 % VRAM at small speed
 use_less_is_more: false
 
 # ── Training hyper-parameters ─────────────────────────────────────────
-num_epochs: 15                  # more epochs to converge on 5 tasks
-batch_size: 8                   # 8 fits ~16 GB VRAM; drop to 4 if OOM
-learning_rate: 2.0e-4           # slightly lower than 3e-4 — more stable multi-task
+num_epochs: 20                  # more epochs to allow larger model to converge
+batch_size: 4                   # reduced from 8 to fit larger model in VRAM
+learning_rate: 1.5e-4           # slightly lower for larger model stability
 weight_decay: 0.01
 grad_clip: 1.0
-warmup_steps: 200               # longer warmup for larger effective dataset
-n_supervision_steps: 2
+warmup_steps: 300               # longer warmup for larger model
+n_supervision_steps: 3
 
 # ── Infrastructure ────────────────────────────────────────────────────
 mixed_precision: "fp16"
 num_workers: 0                  # keep 0 on Windows / Kaggle
 
 # ── Paths ─────────────────────────────────────────────────────────────
-output_dir: ./checkpoints/all_tasks_v1   # new dir to avoid overwriting NER-only ckpt
+output_dir: ./checkpoints/v7_all_tasks   # v7 checkpoint dir
 cache_dir: /tmp/cache
 resume_checkpoint: null
 

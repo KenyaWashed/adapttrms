@@ -111,15 +111,21 @@ def qa_metrics(targets, predictions, return_list=False):
   return em, f1
 
 def parse_ner(text):
-    pattern = r'([^\s]+[\s]+)(\([^\s]+\))'
-    regex = re.compile(pattern,re.IGNORECASE)
+    # [FIX Cause E] Old pattern only matched single-word entities; new pattern
+    # supports multi-word entity names like "Goldman Sachs (organization)".
+    # Pattern: capture (one or more non-paren words) followed by (TYPE) in parens.
+    # Also tolerates comma/semicolon separators between entities.
+    pattern = r'([\w][\w\s\-\.\']*?)\s*\(([^)]+)\)'
+    regex = re.compile(pattern, re.IGNORECASE)
     x = regex.findall(text)
     output = []
-    for y in x:
-      name = y[0][:-1] if len(y[0])>1 else ''
-      entity = y[1][1:-1] if len(y[1])>2 else ''
-      if Entity(name,entity,0) not in output:
-          output.append(Entity(name,entity,0))
+    for name_raw, entity_raw in x:
+        name = name_raw.strip()
+        entity = entity_raw.strip()
+        if name and entity:
+            ent = Entity(name, entity, 0)
+            if ent not in output:
+                output.append(ent)
     return output
 
 def normalized_num(num_str):

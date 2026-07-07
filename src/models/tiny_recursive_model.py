@@ -162,7 +162,7 @@ class SwiGLU(nn.Module):
 
 
 class CausalSelfAttention(nn.Module):
-    """Multi-head causal self-attention with RoPE and optional GQA"""
+    """Multi-head causal self-attention with RoPE, optional GQA, and padding mask support."""
     def __init__(self, dim, n_heads, n_kv_heads=None, max_seq_len=512, dropout=0.0):
         super().__init__()
         assert dim % n_heads == 0
@@ -187,7 +187,11 @@ class CausalSelfAttention(nn.Module):
         mask = torch.triu(torch.ones(max_seq_len, max_seq_len), diagonal=1).bool()
         self.register_buffer('mask', mask)
 
-    def forward(self, x):
+    def forward(self, x, padding_mask=None):
+        """Args:
+            x: [B, T, C] input tensor
+            padding_mask: [B, T] bool tensor where True = padding position to be masked out
+        """
         B, T, C = x.shape
         if self.use_grouped_q:
             q = self.q_proj(x).view(B, T, self.n_heads, self.head_dim).transpose(1, 2)
@@ -208,8 +212,18 @@ class CausalSelfAttention(nn.Module):
         q, k = apply_rotary_pos_emb(q, k, cos, sin)
 
         att = (q @ k.transpose(-2, -1)) * (1.0 / math.sqrt(self.head_dim))
+        # Apply causal mask
         att = att.masked_fill(self.mask[:T, :T], float('-inf'))
+        # [FIX Cause C] Apply padding mask as additive bias so padded key positions
+        # are never attended to — this replaces the broken 'x * attention_mask' in forward().
+        if padding_mask is not None:
+            # padding_mask: [B, T], True where token is a pad → set those key positions to -inf
+            # Shape needed: [B, 1, 1, T] to broadcast over (B, n_heads, T_q, T_k)
+            pad_bias = padding_mask.unsqueeze(1).unsqueeze(2).to(dtype=att.dtype)  # [B,1,1,T]
+            att = att.masked_fill(pad_bias.bool(), float('-inf'))
         att = F.softmax(att, dim=-1)
+        # After softmax, any all-inf row (fully masked) becomes NaN → replace with 0
+        att = torch.nan_to_num(att, nan=0.0)
         att = self.attn_dropout(att)
 
         y = att @ v
@@ -254,10 +268,12 @@ class TransformerBlock(nn.Module):
             self.alpha = nn.Parameter(torch.tensor(alpha))
         self.drop_path = DropPath()
 
-    def forward(self, x, drop_prob: float = 0.0):
+    def forward(self, x, drop_prob: float = 0.0, padding_mask=None):
         residual = x
         x = self.norm1(x)
-        x = self.attn(x) * self.beta
+        # [FIX Cause C] Pass padding_mask down to attention so pad positions are
+        # masked in the attention scores, not in the embeddings.
+        x = self.attn(x, padding_mask=padding_mask) * self.beta
         x = self.dropout(x)
         x = residual + self.alpha * x
         x = self.drop_path(x, drop_prob)
@@ -327,23 +343,19 @@ class TinyRecursiveNetwork(nn.Module):
         ])
         self.norm = RMSNorm(dim)
 
-    def forward(self, x):
+    def forward(self, x, padding_mask=None):
         for layer_idx, layer in enumerate(self.layers):
             p = 0.15 * layer_idx / max(1, self.n_layers - 1)
             if self.use_checkpoint and self.training:
-                # use_reentrant=True: classic checkpoint mode — does not recompute
-                # tensors for strict metadata comparison, so it is safe with
-                # non-deterministic ops like DropPath (uses torch.rand).
-                # use_reentrant=False would raise CheckpointError because DropPath
-                # produces different random tensors on the recompute pass.
                 import functools
                 x = checkpoint(
-                    functools.partial(layer, drop_prob=p),
+                    functools.partial(layer, drop_prob=p, padding_mask=padding_mask),
                     x,
                     use_reentrant=True,
                 )
             else:
-                x = layer(x, drop_prob=p)
+                # [FIX Cause C] Propagate padding_mask through all layers
+                x = layer(x, drop_prob=p, padding_mask=padding_mask)
         return self.norm(x)
 
 
@@ -373,8 +385,8 @@ class TinyRecursiveModel(nn.Module):
         mlp_ratio=4,
         ffn_multiplier=None,
         max_seq_len=2048,
-        n_latent_recursions=2,  # reduced loops for performance
-        n_improvement_cycles=1,  # lighter improvement cycle
+        n_latent_recursions=3,  # [FIX Cause B] increased from 2 for better reasoning
+        n_improvement_cycles=3,  # [FIX Cause B] increased from 1 for ConvFinQA multi-step
         dropout=0.0,
         adapter_dropout=0.0,
         adapter_every_k=2,
@@ -517,7 +529,7 @@ class TinyRecursiveModel(nn.Module):
 
         return [{'params': params, 'lr': lr} for lr, params in groups.items()]
 
-    def latent_recursion(self, x, y, z, num_emb=None):
+    def latent_recursion(self, x, y, z, num_emb=None, padding_mask=None):
         """
         Single recursion cycle:
         1. Update z given (x, y, z)
@@ -526,42 +538,49 @@ class TinyRecursiveModel(nn.Module):
         z_prev = z
         if self.use_less_is_more:
             combined = self.combine_xyz(torch.cat([x, y, z], dim=-1))
-            delta_z = self.net(combined)
+            # [FIX Cause C] Pass padding_mask into the network
+            delta_z = self.net(combined, padding_mask=padding_mask)
             z = z + self.z_gate * delta_z
             if num_emb is not None:
                 z = self.num_fusion(z, num_emb)
         else:
             for _ in range(self.n_latent_recursions):
                 combined = self.combine_xyz(torch.cat([x, y, z], dim=-1))
-                delta_z = self.net(combined)
+                delta_z = self.net(combined, padding_mask=padding_mask)
                 z = z + self.z_gate * delta_z
                 if num_emb is not None:
                     z = self.num_fusion(z, num_emb)
 
         combined_yz = self.combine_yz(torch.cat([y, z], dim=-1))
-        y = self.net(combined_yz)
+        y = self.net(combined_yz, padding_mask=padding_mask)
 
         if self.ema_decay > 0.0:
             z = self.ema_decay * z_prev + (1.0 - self.ema_decay) * z
 
         return y, z
 
-    def deep_recursion(self, x, y, z, use_grad=True, num_emb=None):
+    def deep_recursion(self, x, y, z, use_grad=True, num_emb=None, padding_mask=None):
         """
         Deep recursion with T improvement cycles.
-        First T-1 cycles without gradients, last cycle with gradients.
+        At inference: uses halt_head signal for adaptive early exit (Cause B fix).
+        At training: first T-1 cycles no-grad, last cycle with grad for supervision.
         """
         if not use_grad:
+            # [FIX Cause B] Use halt_head to adaptively stop when the model is confident
             with torch.no_grad():
                 for _ in range(self.n_improvement_cycles):
-                    y, z = self.latent_recursion(x, y, z, num_emb=num_emb)
+                    y, z = self.latent_recursion(x, y, z, num_emb=num_emb, padding_mask=padding_mask)
+                    halt_signal = torch.sigmoid(self.halt_head(y.mean(dim=1)))  # [B, 1]
+                    # If ALL examples in batch are confident (>0.9), exit early
+                    if halt_signal.min().item() > 0.9:
+                        break
             return y.detach(), z.detach()
 
         with torch.no_grad():
             for _ in range(self.n_improvement_cycles - 1):
-                y, z = self.latent_recursion(x, y, z, num_emb=num_emb)
+                y, z = self.latent_recursion(x, y, z, num_emb=num_emb, padding_mask=padding_mask)
 
-        y, z = self.latent_recursion(x, y, z, num_emb=num_emb)
+        y, z = self.latent_recursion(x, y, z, num_emb=num_emb, padding_mask=padding_mask)
         return y.detach(), z.detach(), self.output_head(y), self.halt_head(y.mean(dim=1))
 
     def forward(
@@ -579,24 +598,29 @@ class TinyRecursiveModel(nn.Module):
 
         Args:
             input_ids: [B, T] input token IDs
-            attention_mask: optional [B, T] attention mask
+            attention_mask: optional [B, T] int/bool mask (1=real token, 0=padding)
             targets: [B, T] target token IDs (for training)
             numerical_values: optional numeric features [B, T, F]
             numerical_mask: optional numeric mask [B, T]
             n_supervision_steps: number of deep supervision steps
 
         Returns:
-            If training: loss
-            If inference: object with logits
+            If training: scalar loss
+            If inference: SimpleNamespace with .logits
         """
         B, T = input_ids.shape
         T = min(T, self.max_seq_len)
         input_ids = input_ids[:, :T].clamp(0, self.vocab_size - 1)
 
         x = self.get_embeddings(input_ids)
+
+        # [FIX Cause C] Build a boolean padding mask for attention (True = pad position).
+        # Do NOT multiply into embeddings — pass it down to CausalSelfAttention instead.
+        padding_mask = None
         if attention_mask is not None:
-            attention_mask = attention_mask[:, :T].unsqueeze(-1).to(dtype=x.dtype, device=x.device)
-            x = x * attention_mask
+            attn_mask_t = attention_mask[:, :T]
+            # padding_mask is True where token is padding (attention_mask == 0)
+            padding_mask = (attn_mask_t == 0)  # [B, T] bool
 
         num_emb = None
         if numerical_values is not None:
@@ -610,14 +634,14 @@ class TinyRecursiveModel(nn.Module):
         z = self.z_init.expand(B, T, -1).clone().to(dtype=x.dtype, device=x.device)
 
         if targets is None:
-            y, z = self.deep_recursion(x, y, z, use_grad=False, num_emb=num_emb)
+            y, z = self.deep_recursion(x, y, z, use_grad=False, num_emb=num_emb, padding_mask=padding_mask)
             return SimpleNamespace(logits=self.output_head(y))
 
         targets = targets[:, :T].clamp(0, self.vocab_size - 1)
 
         total_loss = 0.0
         for step in range(n_supervision_steps):
-            y, z, logits, halt_logit = self.deep_recursion(x, y, z, use_grad=True, num_emb=num_emb)
+            y, z, logits, halt_logit = self.deep_recursion(x, y, z, use_grad=True, num_emb=num_emb, padding_mask=padding_mask)
 
             ce_loss = F.cross_entropy(
                 logits.view(-1, self.vocab_size),
@@ -638,6 +662,35 @@ class TinyRecursiveModel(nn.Module):
 
         return total_loss / n_supervision_steps
 
+    @staticmethod
+    def _extract_numerical_values(input_ids, tokenizer=None, device=None):
+        """
+        [FIX Cause D] Extract numerical values from token IDs and build a
+        numerical_values tensor [B, T, 1] to feed into NumericalProjector/Fusion.
+        Uses token-ID-level heuristic: checks if decoded single-token strings
+        are numeric. Falls back to a zeros tensor if no tokenizer is available.
+        """
+        B, T = input_ids.shape
+        num_vals = torch.zeros(B, T, 1, device=device or input_ids.device, dtype=torch.float32)
+        if tokenizer is None:
+            return num_vals
+        try:
+            _num_re = re.compile(r'^[-+]?[\d,]+\.?\d*(?:[eE][-+]?\d+)?%?$')
+            for b in range(B):
+                for t in range(T):
+                    tok_str = tokenizer.decode([input_ids[b, t].item()]).strip()
+                    tok_str_clean = tok_str.replace(',', '')
+                    if _num_re.match(tok_str_clean):
+                        try:
+                            val = float(tok_str_clean.replace('%', '')) / (100.0 if '%' in tok_str_clean else 1.0)
+                            # Normalise to [-1, 1] via tanh to avoid large magnitude
+                            num_vals[b, t, 0] = math.tanh(val / 1e3)
+                        except (ValueError, OverflowError):
+                            pass
+        except Exception:
+            pass
+        return num_vals
+
     @torch.no_grad()
     def generate(
         self,
@@ -645,34 +698,70 @@ class TinyRecursiveModel(nn.Module):
         attention_mask=None,
         max_length=None,
         max_new_tokens=50,
-        temperature=0.8,
+        temperature=1.0,
         top_k=40,
         pad_token_id=None,
         do_sample=False,
         stopping_criteria=None,
+        tokenizer=None,
+        use_numerical_extraction=True,
         **kwargs,
     ):
-        """Generate text autoregressively with HuggingFace-style args."""
+        """Generate text autoregressively with HuggingFace-style args.
+
+        Fixes applied in v7:
+          [A] temperature is only applied when do_sample=True; greedy decoding
+              (do_sample=False) always uses raw logits (temperature=1.0).
+          [B] halt_head adaptive stopping already handled in deep_recursion.
+          [C] attention_mask → padding_mask passed correctly.
+          [D] numerical values extracted from context and passed to model.
+        """
         self.eval()
 
         if max_length is None:
             max_length = input_ids.shape[1] + max_new_tokens
         max_length = min(max_length, self.max_seq_len)
 
+        # [FIX Cause D] Pre-extract numerical embeddings from the initial context
+        _tokenizer = tokenizer or kwargs.get('_tokenizer', None)
+        num_emb_full = None
+        if use_numerical_extraction and _tokenizer is not None:
+            num_emb_full = self._extract_numerical_values(input_ids, _tokenizer, device=input_ids.device)
+
         for _ in range(max_length - input_ids.shape[1]):
             # Crop to max_seq_len - 1 to leave room for prediction
             idx_cond = input_ids[:, -(self.max_seq_len - 1):]
-
-            # Clamp input ids to valid vocab range
             idx_cond = idx_cond.clamp(0, self.vocab_size - 1)
 
-            # Get predictions
-            output = self(idx_cond)
-            logits = output.logits if hasattr(output, 'logits') else output
-            logits = logits[:, -1, :] / temperature
+            # Build attention_mask crop
+            attn_crop = None
+            if attention_mask is not None:
+                crop_len = idx_cond.shape[1]
+                attn_crop = attention_mask[:, -crop_len:] if attention_mask.shape[1] >= crop_len else attention_mask
 
-            # Top-k sampling
-            if top_k is not None:
+            # Build numerical_values crop for current window
+            num_crop = None
+            if num_emb_full is not None:
+                crop_len = idx_cond.shape[1]
+                if num_emb_full.shape[1] >= crop_len:
+                    num_crop = num_emb_full[:, -crop_len:]
+
+            # Get predictions (pass numerical values and attention mask)
+            output = self(
+                idx_cond,
+                attention_mask=attn_crop,
+                numerical_values=num_crop,
+            )
+            logits = output.logits if hasattr(output, 'logits') else output
+            logits = logits[:, -1, :]  # [B, vocab_size]
+
+            # [FIX Cause A] Only apply temperature when actually sampling;
+            # greedy decoding is unaffected by temperature.
+            if do_sample and temperature != 1.0:
+                logits = logits / temperature
+
+            # Top-k filtering
+            if top_k is not None and top_k > 0:
                 v, _ = torch.topk(logits, min(top_k, logits.size(-1)))
                 logits[logits < v[:, [-1]]] = float('-inf')
 
@@ -683,6 +772,14 @@ class TinyRecursiveModel(nn.Module):
                 next_token = torch.argmax(logits, dim=-1, keepdim=True)
 
             input_ids = torch.cat([input_ids, next_token], dim=1)
+
+            # Extend attention_mask for the new token
+            if attention_mask is not None:
+                attention_mask = torch.cat(
+                    [attention_mask, torch.ones(attention_mask.shape[0], 1,
+                     dtype=attention_mask.dtype, device=attention_mask.device)],
+                    dim=1
+                )
 
             if stopping_criteria is not None:
                 stop = stopping_criteria(input_ids, logits)
