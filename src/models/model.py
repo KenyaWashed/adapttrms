@@ -96,6 +96,24 @@ def get_custom_model(model_type, checkpoint_path=None, **kwargs):
         raise ValueError(f"Unknown custom model type: {model_type}")
 
 
+def _infer_max_seq_len_from_checkpoint(checkpoint_path: str) -> int | None:
+    """
+    Peek at the checkpoint to determine the max_seq_len it was trained with.
+    We read the shape of `pos_emb.weight` (shape = [max_seq_len, dim]).
+    Returns None if the key is not found or the file cannot be read.
+    """
+    try:
+        ckpt = torch.load(str(checkpoint_path), map_location="cpu")
+        state_dict = ckpt.get("model_state_dict", ckpt)
+        if "pos_emb.weight" in state_dict:
+            seq_len = state_dict["pos_emb.weight"].shape[0]
+            print(f"[model.py] Detected checkpoint max_seq_len={seq_len} from pos_emb.weight")
+            return seq_len
+    except Exception as e:
+        print(f"[model.py] Could not peek at checkpoint for max_seq_len: {e}")
+    return None
+
+
 def get_model_by_name(model_name, model_type="huggingface", checkpoint_path=None, **kwargs):
     """
     Unified interface to load models by name.
@@ -107,6 +125,9 @@ def get_model_by_name(model_name, model_type="huggingface", checkpoint_path=None
         checkpoint_path (str | None): Path to a trained checkpoint (.pt).
             Only used when model_type="custom".
         **kwargs: Additional model/tokenizer parameters.
+            For custom models, if `max_seq_len` differs from what the checkpoint
+            was trained with, the checkpoint's value takes priority to avoid a
+            size-mismatch error.
 
     Returns:
         Instantiated model.
@@ -114,6 +135,19 @@ def get_model_by_name(model_name, model_type="huggingface", checkpoint_path=None
     if model_type == "huggingface":
         return get_model(pretrained_model_name_or_path=model_name, **kwargs)
     elif model_type == "custom":
+        # ── Auto-align max_seq_len with checkpoint ──────────────────────────
+        if checkpoint_path is not None and str(checkpoint_path) not in ("null", "None", ""):
+            if os.path.isfile(str(checkpoint_path)):
+                ckpt_seq_len = _infer_max_seq_len_from_checkpoint(checkpoint_path)
+                if ckpt_seq_len is not None:
+                    requested = kwargs.get("max_seq_len")
+                    if requested is not None and int(requested) != ckpt_seq_len:
+                        print(
+                            f"[model.py] WARNING: requested max_seq_len={requested} differs from "
+                            f"checkpoint max_seq_len={ckpt_seq_len}. "
+                            f"Building model with max_seq_len={ckpt_seq_len} to avoid size mismatch."
+                        )
+                    kwargs["max_seq_len"] = ckpt_seq_len
         return get_custom_model(model_name, checkpoint_path=checkpoint_path, **kwargs)
     else:
         raise ValueError(f"Unknown model_type: {model_type}")
