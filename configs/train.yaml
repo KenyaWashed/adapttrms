@@ -54,4 +54,16 @@ resume_checkpoint: null
 log_every: 10
 save_every: 500   # larger dataset → save less frequently
 
+
+# ── Early stopping ─────────────────────────────────────────────────────
+# Stop training when avg_epoch_loss doesn't improve for N epochs
+# OR when target_loss is reached (whichever comes first).
+#
+# With a dim=256, 2-layer model on finance tasks:
+#   - avg_loss ~3.5-4.0 is typically a good plateau (perplexity ~33-55)
+#   - target_loss: 2.5 is aggressive; raise to 3.0 if it never reaches that
+early_stopping_patience: 3       # stop after 3 epochs with no improvement
+early_stopping_min_delta: 0.005  # minimum improvement to count as "better"
+target_loss: 3.0                 # stop immediately when avg_loss ≤ this value
+
 add_bos_token: false

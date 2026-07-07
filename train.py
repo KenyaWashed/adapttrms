@@ -219,8 +219,17 @@ def main(cfg: DictConfig) -> None:
     best_loss = float("inf")
     best_ckpt_path = None
 
+    # ── Early stopping ────────────────────────────────────────────────
+    patience        = cfg.get("early_stopping_patience", 3)   # epochs without improvement
+    min_delta       = cfg.get("early_stopping_min_delta", 0.005)  # min improvement to count
+    target_loss     = cfg.get("target_loss", 2.5)              # stop immediately if reached
+    no_improve_cnt  = 0
+    early_stop      = False
+
     model.train()
     for epoch in range(start_epoch, num_epochs):
+        if early_stop:
+            break
         epoch_loss = 0.0
         n_batches = 0
         t0 = time.time()
@@ -274,13 +283,25 @@ def main(cfg: DictConfig) -> None:
             print(f"\n[Epoch {epoch+1}/{num_epochs}] DONE — avg_loss={avg_epoch_loss:.4f}\n")
 
             # Save best checkpoint
-            if avg_epoch_loss < best_loss:
+            if avg_epoch_loss < best_loss - min_delta:
                 best_loss = avg_epoch_loss
+                no_improve_cnt = 0
                 raw_model = accelerator.unwrap_model(model)
                 best_ckpt_path = save_checkpoint(
                     raw_model, optimizer, scheduler, epoch + 1, global_step, output_dir, name="best"
                 )
                 print(f"[Best] New best checkpoint: {best_ckpt_path} (loss={best_loss:.4f})")
+            else:
+                no_improve_cnt += 1
+                print(f"[EarlyStopping] No improvement for {no_improve_cnt}/{patience} epoch(s). Best={best_loss:.4f}")
+
+            # Check early stopping conditions
+            if avg_epoch_loss <= target_loss:
+                print(f"[EarlyStopping] Target loss {target_loss} reached ({avg_epoch_loss:.4f}). Stopping.")
+                early_stop = True
+            elif no_improve_cnt >= patience:
+                print(f"[EarlyStopping] No improvement for {patience} epochs. Stopping.")
+                early_stop = True
 
     # ── Final save ────────────────────────────────────────────────────
     if accelerator.is_main_process:
