@@ -1,0 +1,190 @@
+%\chapter{Trình bày báo cáo}
+\chapter{Khảo sát hiện trạng}
+\label{Chapter2}
+
+\section{Kiến thức nền tảng}
+
+\subsection{Mô hình ngôn ngữ lớn (LLMs) và bài toán Thích ứng miền}
+Cơ chế sinh văn bản tự hồi quy (auto-regressive text generation), tức là dự đoán và sinh token tiếp theo dựa trên chuỗi các token trước đó, là nền tảng của hầu hết các Mô hình Ngôn ngữ Lớn (LLMs) hiện nay. Bằng cách tối ưu hóa xác suất xuất hiện của chuỗi văn bản trên lượng dữ liệu huấn luyện khổng lồ, LLMs đã đạt được những thành tựu đột phá trong xử lý ngôn ngữ tự nhiên. Tuy nhiên, khi được triển khai vào các lĩnh vực chuyên môn hẹp như y tế, pháp lý hay tài chính, các mô hình ngôn ngữ tổng quát này thường gặp thách thức lớn do thiếu hụt kiến thức chuyên ngành và hệ thống thuật ngữ đặc thù. 
+
+Để khắc phục điều này, quá trình thích ứng miền (domain adaptation) cho phép mô hình ngôn ngữ tổng quát tận dụng khả năng ngôn ngữ sẵn có, đồng thời tiếp thu thêm kiến thức chuyên môn. Các phương pháp để LLMs thích ứng với một miền cụ thể thường tập trung vào ba hướng chính: (1) Huấn luyện lại từ đầu (Training from scratch); (2) Tinh chỉnh bằng tập dữ liệu có giám sát (Instruction fine-tuning); và (3) Kết hợp hệ thống truy xuất thông tin ngoài (Retrieval-Augmented Generation -- RAG). Tuy nhiên, mỗi phương pháp đều có những hạn chế nhất định. Huấn luyện từ đầu đòi hỏi hạ tầng tính toán khổng lồ và nguồn dữ liệu sạch cực lớn. Tinh chỉnh có giám sát lại phụ thuộc vào các tập dữ liệu gán nhãn thủ công vô cùng đắt đỏ. Trong khi đó, phương pháp RAG tuy không tốn chi phí huấn luyện nhưng lại phụ thuộc hoàn toàn vào độ chính xác của hệ thống tìm kiếm; nếu tài liệu được trích xuất sai, mô hình chắc chắn sẽ đưa ra câu trả lời sai. Do đó, phương pháp Tiền huấn luyện Thích ứng Miền (Domain-Adaptive Pretraining -- DAPT), tức là tiếp tục huấn luyện (continued pre-training) mô hình trên văn bản thô của miền đích, nổi lên như một giải pháp dung hòa, tiết kiệm chi phí nhưng vẫn giúp mô hình học được ngôn ngữ và khái niệm chuyên ngành. 
+
+Mặc dù vậy, phương pháp DAPT cũng tồn tại một nhược điểm nghiêm trọng: việc ép mô hình học trên văn bản thô khô khan làm sụt giảm đáng kể khả năng tuân thủ mệnh lệnh (prompting ability) và năng lực trả lời câu hỏi zero-shot của mô hình. Điều này xuất phát từ việc dữ liệu thô thiếu đi sự đa dạng về cấu trúc hỏi--đáp vốn có trong dữ liệu huấn luyện ban đầu. 
+
+Trong lĩnh vực Tài chính, vấn đề này càng trở nên phức tạp. Lĩnh vực này không chỉ đòi hỏi mô hình phải hiểu các thuật ngữ chuyên sâu (như báo cáo tài chính, chỉ số chứng khoán) mà còn yêu cầu năng lực suy luận đa bước cực kỳ chuẩn xác. Một sai sót nhỏ trong việc sinh chuỗi tự hồi quy có thể dẫn đến hệ quả sai lệch hoàn toàn trong phân tích tài chính. Từ đó, một bài toán lớn được đặt ra: \textbf{Làm thế nào để nạp kiến thức tài chính vào một mô hình có quy mô nhỏ mà không làm suy giảm khả năng tương tác (prompting) và năng lực suy luận logic?}
+
+Nếu chỉ sử dụng DAPT truyền thống, mô hình có xu hướng trở thành một ``từ điển'' tài chính thụ động, mất đi khả năng tư duy và phản hồi câu hỏi. Giới hạn này chính là tiền đề dẫn đến sự cần thiết của các kỹ thuật tinh chỉnh đột phá hơn. Cụ thể, thay vì học vẹt (rote learning) văn bản thô, mô hình cần được học thông qua cấu trúc Đọc hiểu (Reading Comprehension) nhằm bảo tồn năng lực tương tác (được trình bày ở Mục 2.1.2), kết hợp cùng cơ chế Suy luận đệ quy (Recursive Reasoning) để tối ưu hóa độ chính xác khi xử lý các chuỗi logic phức tạp mà không cần tăng kích thước tham số (được trình bày ở Mục 2.1.3).
+
+\subsection{Phương pháp Thích ứng qua Đọc hiểu (Adaptation via Reading Comprehension)}
+Để giải quyết sự sụt giảm năng lực tương tác khi huấn luyện trên văn bản thô, Cheng et al. (2024) đã đề xuất phương pháp Thích ứng qua Đọc hiểu (Adaptation via Reading Comprehension). Phương pháp này lấy cảm hứng từ cách con người học tập: việc thực hành trả lời câu hỏi dựa trên tài liệu đọc sẽ giúp ghi nhớ, hiểu sâu và vận dụng kiến thức tốt hơn so với việc tiếp thu thụ động.
+
+Dựa trên nguyên lý đó, thay vì để mô hình tự hồi quy trên các tài liệu thô, toàn bộ ngữ liệu (raw corpora) được tự động chuyển đổi thành các bài tập ``đọc hiểu''. Mỗi đoạn văn bản gốc sẽ đóng vai trò là ngữ cảnh, đính kèm với hàng loạt câu hỏi liên quan đến nội dung của nó. Cách tiếp cận này ép buộc mô hình phải học cách trích xuất thông tin, suy luận và trả lời câu hỏi dựa trên ngữ cảnh vừa đọc.
+
+Để tránh chi phí gán nhãn thủ công, phương pháp sử dụng các biểu thức chính quy (regular expressions) kết hợp với các từ khóa chỉ báo để tự động khai phá (mine) các tác vụ tiềm ẩn bên trong chính văn bản thô. Các tác vụ cốt lõi được định dạng thành bài tập đọc hiểu bao gồm:
+\begin{itemize}
+    \item \textbf{Tóm tắt văn bản (Summarization):} Mô hình học cách rút trích ý chính bằng cách sinh ra bản tóm tắt ngắn gọn, thường sử dụng tiêu đề của tài liệu gốc làm nhãn chuẩn.
+    \item \textbf{Sinh câu từ từ vựng chuyên ngành (Word-to-Text):} Hệ thống tự động so sánh phân phối từ vựng của miền tài chính với miền tổng quát nhằm lọc ra các từ khóa đặc thù. Sau đó, mô hình được yêu cầu sinh ra một câu hoàn chỉnh chứa các từ khóa đó dựa trên ngữ cảnh, giúp tăng cường sự nhạy bén với thuật ngữ chuyên sâu.
+    \item \textbf{Suy luận ngôn ngữ tự nhiên (Natural Language Inference -- NLI):} Đánh giá khả năng xác định mối quan hệ logic giữa các câu. Dựa trên các từ nối như ``Therefore'' (Kéo theo) hay ``However'' (Mâu thuẫn), mô hình phải xác định xem câu sau là hệ quả, trung lập, hay mâu thuẫn với câu trước.
+    \item \textbf{Suy luận nhân quả \& Hoàn thành văn bản (Commonsense Reasoning \& Text Completion):} Mô hình được yêu cầu nhận diện các mối quan hệ nguyên nhân -- kết quả. Các truy vấn như ``Bạn sẽ hoàn thành bài viết này như thế nào?'' được chèn vào để kích thích khả năng tự động sinh phần văn bản tiếp theo một cách mạch lạc.
+\end{itemize}
+
+\subsection{Suy luận Đệ quy và Giám sát Sâu (Recursive Reasoning \& Deep Supervision)}
+Mặc dù các LLMs hiện đại có khả năng sinh văn bản xuất sắc, chúng thường gặp khó khăn trước các bài toán suy luận logic và tính toán đa bước. Nguyên nhân gốc rễ nằm ở cơ chế sinh văn bản tự hồi quy một lượt (single-pass auto-regressive): mô hình dự đoán tuần tự từng token một, do đó sai sót ở các bước trung gian có thể khiến toàn bộ chuỗi suy luận tiếp theo trở nên sai lệch.
+
+Để khắc phục, kiến trúc Mô hình Suy luận Đệ quy (Recursive Model) được đề xuất. Thay vì ép mô hình đưa ra đáp án ngay trong một lần truyền qua mạng (forward pass), cơ chế Suy luận đệ quy cho phép mô hình tinh chỉnh câu trả lời của mình nhiều lần. Cụ thể, mô hình liên tục cập nhật hai không gian trạng thái: đặc trưng suy luận ẩn $\mathbf{z}$ (latent reasoning feature) và dự đoán câu trả lời $\mathbf{y}$ (predicted answer), dựa trên biểu diễn của câu hỏi đầu vào $\mathbf{x}$. Quá trình này mô phỏng cách con người tư duy và nháp đi nháp lại một bài toán khó:
+\begin{align*}
+\mathbf{z} &\leftarrow \text{Net}(\mathbf{x}, \mathbf{y}, \mathbf{z}) \\
+\mathbf{y} &\leftarrow \text{Net}(\mathbf{y}, \mathbf{z})
+\end{align*}
+Nhờ việc liên tục tham chiếu lại câu hỏi ban đầu và tiến trình suy luận trước đó, mô hình có thể tự động sửa lỗi (self-correct) những dự đoán chưa chính xác.
+
+Sức mạnh thực sự của kiến trúc đệ quy nằm ở cơ chế Giám sát Sâu (Deep Supervision). Nếu chỉ lặp lại đệ quy thông thường qua $N$ vòng, đồ thị tính toán (computation graph) sẽ phình to gấp $N$ lần, dẫn đến cạn kiệt bộ nhớ (Out-of-Memory) và bùng nổ gradient. TRM (Tiny Recursive Model) giải quyết bài toán này bằng cách áp dụng giám sát sâu kết hợp ngắt luồng đạo hàm. Tại mỗi bước giám sát $t$, các trạng thái $\mathbf{y}$ và $\mathbf{z}$ từ bước trước được tái sử dụng nhưng được ngắt hoàn toàn khỏi đồ thị tính toán thông qua phép toán \texttt{detach()}:
+\begin{equation}
+(\mathbf{y}_t, \mathbf{z}_t) = \text{RecursiveReasoning}\left(\mathbf{x}, \mathbf{y}_{t-1}.\text{detach}(), \mathbf{z}_{t-1}.\text{detach}()\right)
+\end{equation}
+
+Hàm mất mát tổng hợp được tính toán và lan truyền ngược độc lập tại mỗi bước giám sát. Hàm này bao gồm sai số phân loại từ vựng chéo (Cross-Entropy Loss) và thành phần phạt dừng sớm (Halting Loss) nhằm tối ưu số vòng lặp:
+\begin{equation}
+\mathcal{L} = \text{CrossEntropy}(\mathbf{\hat{y}}, \mathbf{y}_{\text{true}}) + \lambda \cdot \text{BinaryCrossEntropy}(\mathbf{\hat{q}}, \text{accuracy})
+\end{equation}
+
+Việc sử dụng \texttt{detach()} giúp giải quyết bài toán gán trách nhiệm theo thời gian (credit assignment over time) mà không cần sử dụng thuật toán lan truyền ngược qua thời gian (BPTT), vốn tiêu tốn rất nhiều tài nguyên. Nhờ đó, một mạng nơ-ron chỉ gồm vài lớp cơ sở vẫn có thể đạt được độ sâu hiệu dụng lên tới hàng chục lớp thông qua quá trình lặp đệ quy.
+
+Trong bài toán tài chính, hệ thống cần thỏa mãn đồng thời hai yêu cầu: kiến thức chuyên môn đặc thù và độ chính xác tuyệt đối trong suy luận đa bước. Việc kết hợp phương pháp thích ứng qua đọc hiểu (nạp kiến thức) với mô hình suy luận đệ quy TRM (nâng cao logic) mở ra triển vọng xây dựng một hệ thống phân tích tài chính siêu nhỏ gọn nhưng mạnh mẽ. Đây chính là tiền đề lý thuyết cho phương pháp đề xuất sẽ được trình bày chi tiết tại Chương 3.
+
+\section{Các nghiên cứu liên quan}
+
+\subsection{Các phương pháp Thích ứng Miền cho LLMs}
+Sự phổ biến của các mô hình ngôn ngữ tổng quát đã thúc đẩy nhu cầu xây dựng các mô hình chuyên biệt cho lĩnh vực Tài chính. Dựa trên phân loại của Cheng et al. (2024), các nghiên cứu hiện tại chủ yếu đi theo ba hướng tiếp cận.
+
+Hướng thứ nhất là huấn luyện lại từ đầu (Training from scratch) trên kho ngữ liệu tài chính. Một ví dụ tiêu biểu là mô hình BloombergGPT (Wu et al., 2023), sử dụng tập dữ liệu hỗn hợp gồm văn bản tổng quát và văn bản tài chính để huấn luyện một mô hình hoàn toàn mới. Dù mang lại hiệu suất tốt trên các tác vụ tài chính, phương pháp này đòi hỏi chi phí tính toán và nguồn dữ liệu khổng lồ, khiến việc tiếp cận trở nên bất khả thi đối với phần lớn các tổ chức và nhà nghiên cứu.
+
+Hướng thứ hai tiết kiệm chi phí hơn, tập trung tinh chỉnh mô hình dựa trên các bộ dữ liệu hỏi--đáp chuyên ngành đã được gán nhãn, gọi là Tinh chỉnh bằng tập dữ liệu có giám sát (Instruction Fine-tuning) (Singhal et al., 2022; Han et al., 2023). Tuy nhiên, việc tạo ra các bộ dữ liệu gán nhãn thủ công với quy mô lớn lại vô cùng tốn kém và mất thời gian. Hơn nữa, các mô hình được tinh chỉnh với lượng dữ liệu nhỏ gọn thường gặp khó khăn trong việc nắm bắt toàn diện kiến thức chuyên ngành.
+
+Hướng thứ ba là Truy xuất thông tin ngoài (Retrieval-Augmented Generation -- RAG). Thay vì can thiệp vào tham số mạng, phương pháp này cung cấp thêm bối cảnh cho LLMs bằng cách truy xuất thông tin từ cơ sở dữ liệu bên ngoài trước khi sinh câu trả lời (Li et al., 2023; Cui et al., 2023). Dù giúp giảm thiểu hiện tượng "ảo giác" (hallucination) với chi phí thấp, Cheng et al. (2024) lập luận rằng RAG chỉ là một ứng dụng bên ngoài, không nâng cấp năng lực nội tại (intrinsic capability) của mô hình. Trong thực tế, nếu thông tin truy xuất bị nhiễu hoặc sai lệch, mô hình cần có đủ nền tảng kiến thức nội tại để xử lý và phản biện; do đó, RAG không thể thay thế hoàn toàn việc tinh chỉnh.
+
+Để dung hòa giữa chi phí của việc huấn luyện từ đầu và sự thiếu hụt kiến thức nội tại của RAG, phương pháp Tiền huấn luyện Thích ứng miền (DAPT) được xem là giải pháp khả thi nhất. Tuy nhiên, như đã phân tích ở Mục 2.1, DAPT vấp phải vấn đề sụt giảm năng lực tương tác. Từ khoảng trống nghiên cứu này, luận văn quyết định ứng dụng kỹ thuật Thích ứng qua Đọc hiểu nhằm giải quyết triệt để bài toán nạp kiến thức từ văn bản thô mà vẫn giữ nguyên năng lực tương tác tự nhiên.
+
+\subsection{Các phương pháp Cải thiện Năng lực Suy luận cho LLMs}
+Dữ liệu tài chính thường đòi hỏi tính toán số học và suy luận logic đa bước. Để vượt qua hạn chế của cơ chế sinh văn bản tự hồi quy một lượt, nhiều kỹ thuật đã được đề xuất.
+
+Hướng tiếp cận phổ biến nhất là Chuỗi Suy luận (Chain-of-Thought -- CoT) (Wei et al., 2022) và Tính toán tại thời điểm kiểm thử (Test-Time Compute) (Snell et al., 2024). CoT yêu cầu mô hình sinh ra các bước suy luận trung gian trước khi đưa ra đáp án, trong khi Tính toán kiểm thử cho phép sinh ra nhiều chuỗi và chọn câu trả lời phổ biến nhất. Dù cải thiện đáng kể độ chính xác, Jolicoeur-Martineau (2025) chỉ ra rằng CoT cực kỳ tốn kém trong giai đoạn huấn luyện do yêu cầu bộ dữ liệu suy luận chất lượng cao -- vốn rất khan hiếm trong ngành tài chính. Hơn nữa, CoT rất dễ gãy đổ (brittle); một sai sót ở giữa chuỗi có thể phá hỏng hoàn toàn đáp án cuối.
+
+Hướng tiếp cận thứ hai là Mô hình suy luận phân cấp (Hierarchical Reasoning Model -- HRM). Để vượt qua giới hạn của CoT, Wang et al. (2025) giới thiệu HRM tích hợp cơ chế Suy luận đệ quy và Giám sát sâu, cho phép mô hình liên tục tái cập nhật câu trả lời. Tuy nhiên, HRM có cấu trúc rất phức tạp. Jolicoeur-Martineau (2025) chỉ ra ba nhược điểm lớn của HRM: (1) Sử dụng hai mạng nơ-ron riêng biệt (tần số cao và tần số thấp), gây dư thừa tham số; (2) Rủi ro toán học khi phụ thuộc vào Định lý Hàm ẩn (Implicit Function Theorem) với giả định đồ thị tính toán hội tụ hoàn hảo để xấp xỉ gradient; (3) Tốn kém thời gian do cơ chế dừng thích ứng yêu cầu chạy lan truyền tiến tới hai lần tại mỗi bước.
+
+Từ những hạn chế trên, Jolicoeur-Martineau (2025) đã giới thiệu kiến trúc TRM (Tiny Recursive Model) dựa trên triết lý "Sự tối giản" (Less is More). Bằng cách loại bỏ xấp xỉ gradient và chỉ sử dụng \textbf{duy nhất một mạng} để xử lý cả hai trạng thái $\mathbf{z}$ và $\mathbf{y}$, TRM không chỉ giảm một nửa số lượng tham số mà còn chống lại hiện tượng quá khớp (overfitting). Nghiên cứu cho thấy một mô hình TRM siêu nhỏ (khoảng 7 triệu tham số) lại đem lại khả năng tổng quát hóa vượt trội hơn cả các LLMs khổng lồ trên các tác vụ đòi hỏi tư duy đa bước.
+
+\textbf{Tóm tắt đóng góp của luận văn:} Qua khảo sát các nghiên cứu, có thể thấy một bài toán chưa được giải quyết trọn vẹn trong xử lý ngôn ngữ tài chính: Các mô hình hiện tại hoặc quá tốn kém (BloombergGPT), hoặc mất khả năng tương tác (DAPT), hoặc quá cồng kềnh khi suy luận (HRM). Để lấp đầy khoảng trống này, luận văn đề xuất một \textbf{phương pháp lai (hybrid approach)}: Kế thừa ý tưởng Đọc hiểu (Cheng et al., 2024) để nạp kiến thức tài chính mà không suy giảm tương tác, đồng thời tiên phong tích hợp cơ chế Suy luận đệ quy từ mạng lưới siêu nhỏ TRM (Jolicoeur-Martineau, 2025) để giải quyết chính xác các chuỗi tính toán phức tạp với chi phí phần cứng tối thiểu.
+
+% \section{Quy định chung}
+
+% Báo cáo phải được trình bày ngắn gọn, rõ ràng, mạch lạc, sạch sẽ, không được tẩy xóa, có đánh số trang, đánh số bảng biểu, hình vẽ, đồ thị. 
+
+% Nội dung báo cáo được phân thành các chương. Số thứ tự của các chương, mục được đánh số bằng hệ thống số Ả-rập, không dùng số La mã. Các mục và tiểu mục được đánh số bằng các nhóm hai hoặc ba chữ số, cách nhau một dấu chấm: số thứ nhất chỉ số chương, chỉ số thứ hai chỉ số mục, số thứ ba chỉ số tiểu mục.
+
+
+% %Báo cáo cần dùng LaTEX để viết và trình bày theo mẫu đã được cung cấp.
+
+%  Báo cáo trình bày sử dụng khổ giấy A4 với việc canh lề như sau: Lề trên 3 cm, lề dưới 2,5 cm, lề trái 3 cm, lề phải 2 cm. Đánh số trang ở giữa bên dưới. Các trang trước phần nội dung (Lời cảm ơn, Mục lục, \ldots), các trang được đánh số sử dụng chữ số la mã viết thường (i, ii, iii,\ldots). Các trang nằm trong phần nội dung (Chương 0 hoặc Chương 1,\ldots) thì số trang được đánh theo chữ số Ả-rập (1, 2, 3,\ldots).
+
+% Font chữ dùng trong báo cáo (Times New Roman) với kích cỡ (size) 13-14pt, sử dụng chế độ dãn dòng (line spacing) 1,5 lines.
+
+% %Các bảng biểu trình bày theo chiều ngang khổ giấy thì đầu bảng là lề trái của trang. 
+
+
+% \section{Bố cục của báo cáo}
+
+% Nội dung của báo cáo tối thiểu 50 trang khổ A4 và không nên vượt quá 100 trang (không kể các trang bìa, lời cám ơn, mục lục, tài liệu tham khảo, phụ lục, \ldots) theo trình tự như sau:
+
+% \begin{itemize}
+% \item MỞ ĐẦU (thường đặt tên là ``Giới thiệu''): Trình bày lý do chọn đề tài, mục đích, đối tượng và phạm vi nghiên cứu.
+% Mô tả bài toán mà đề tài giải quyết.% Bài toán này có gì hay?
+% Tại sao lại cần giải quyết bài toán này?
+% Bài toán này có gì khó?
+% Có những hướng nào để giải quyết bài toán này?
+% Những hướng giải quyết trước đây có những vấn đề gì chưa giải quyết được?
+% Các câu hỏi nghiên cứu mà đề tài trả lời hoặc những vấn đề mà đề tài sẽ giải quyết.
+% Các đóng góp của đề tài.
+
+% \item TỔNG QUAN (thường đặt tên là ``Các công trình liên quan''): Phân tích đánh giá các hướng nghiên cứu đã có của các tác giả trong và ngoài nước liên quan đến đề tài; nêu những vấn đề còn tồn tại (những vấn đề nào mà các công trình khác chưa giải quyết được); chỉ ra những vấn đề mà đề tài cần tập trung, nghiên cứu giải quyết.
+
+% \item NGHIÊN CỨU THỰC NGHIỆM HOẶC LÝ THUYẾT (thường đặt tên là ``Phương pháp đề xuất''): Trình bày cơ sở lý thuyết, lý luận, giả thiết khoa học và phương pháp nghiên cứu đã được sử dụng trong đề tài.
+
+% Nếu đề xuất hướng giải quyết mới, mô hình mới thì cần mô tả chi tiết cách giải quyết của mình (chi tiết tới mức người khác có thể dựa vào phần này mà cài đặt lại được đúng hoàn toàn phương pháp của mình đề ra).
+
+% \item TRÌNH BÀY, ĐÁNH GIÁ BÀN LUẬN VỀ CÁC KẾT QUẢ (thường đặt tên là ``Kết quả thí nghiệm''): Mô tả các kết quả nghiên cứu khoa học hoặc kết quả thực nghiệm.
+% Đối với  đề tài ứng dụng có kết quả là sản phẩm phần mềm phải có hồ sơ thiết kế, cài đặt,\ldots theo một trong các mô hình đã học (UML,\ldots).
+
+% Thông thường cần mô tả môi trường thí nghiệm trước như sử dụng dữ liệu nào, dùng độ đo nào để đánh giá, môi trường chạy thí nghiệm (cấu hình máy nếu cần phân tích thông tin về thời gian chạy thực nghiệm). Sau đó, nêu kết quả thực nghiệm, bàn luận và giải thích kết quả.
+
+% \item KẾT LUẬN VÀ HƯỚNG PHÁT TRIỂN (thường đặt tên là ``Kết luận''): Trình bày những kết quả đạt được, những đóng góp mới và những đề xuất mới, kiến nghị về những hướng nghiên cứu tiếp theo.
+
+% \item DANH MỤC TÀI LIỆU THAM KHẢO: Chỉ bao gồm các tài liệu được trích dẫn, sử dụng và đề cập tới để bàn luận trong báo cáo.
+% Phần này các bạn chuẩn bị 1 file BIB để lưu các tài liệu trích dẫn.
+% Khi các bạn trích dẫn một tài liệu nào đó, LaTeX sẽ tự động thêm vào danh mục tài liệu tham khảo giúp các bạn.
+% Các bạn xem hướng dẫn cách trích dẫn ở chương sau.
+
+% \item PHỤ LỤC: Phần này bao gồm nội dung cần thiết nhằm minh họa hoặc hỗ trợ cho nội dung báo cáo như số liệu, mẫu biểu, tranh ảnh,\ldots Phụ lục không được dày hơn phần chính của báo cáo.
+% Nếu có công trình công bố thì để vào phần phụ lục này.
+% \end{itemize}
+
+% \section{Bảng biểu, hình vẽ, phương trình}
+
+% %Những qui định dưới này các bạn có thể bỏ qua hoặc đọc để hiểu thêm.
+% %Những định dạng này LaTeX đều tự động giúp các bạn.
+% %Các bạn xem hướng dẫn chi tiết hơn ở chương sau.
+
+% Việc đánh số bảng biểu, hình vẽ, phương trình phải gắn với số chương; ví dụ hình 3.4 có nghĩa là hình thứ 4 trong Chương 3.
+% Mọi đồ thị, bảng biểu, hình vẽ lấy từ các nguồn khác phải được trích dẫn đầy đủ.
+
+% \subsection{Bảng biểu, hình vẽ}
+
+
+
+% Đầu đề của bảng biểu ghi phía trên bảng, đầu đề của hình vẽ ghi phía dưới hình.
+
+% Thông thường, những bảng ngắn và đồ thị phải đi liền với phần nội dung đề cập tới các bảng và đồ thị này ở lần thứ nhất.
+% Các bảng dài có thể để ở những trang riêng nhưng cũng phải tiếp theo ngay phần nội dung đề cập tới bảng này ở lần đầu tiên.
+% Các bảng rộng vẫn nên trình bày theo chiều đứng dài 297mm của trang giấy, chiều rộng của trang giấy có thể hơn 210mm.
+% Chú ý gấp trang giấy sao cho số và đầu đề của hình vẽ hoặc bảng vẫn có thể nhìn thấy ngay mà không cần mở rộng tờ giấy.
+% Tuy nhiên hạn chế sử dụng các bảng quá rộng này.
+
+% Đối với những trang giấy có chiều đứng hơn 297mm (bản đồ, bản vẽ,\ldots) thì có thể để trong một phong bì cứng đính bên trong bìa sau của báo cáo.
+
+% Các hình vẽ phải sạch sẽ bằng mực đen để có thể sao chụp lại; có đánh số và ghi đầy đủ đầu đề, cỡ chữ phải bằng cỡ chữ sử dụng trong báo cáo.
+
+% Khi đề cập đến các bảng biểu và hình vẽ phải nêu rõ số của hình và bảng biểu đó, ví dụ ``... được nêu trong Bảng 4.1'' hoặc ``xem Hình 3.2'' mà không được viết ``… được nêu trong bảng dưới đây'' hoặc ``trong đồ thị của X và Y sau''.
+
+% \subsection{Phương trình toán học}
+
+% Việc trình bày phương trình toán học trên một dòng đơn hoặc dòng kép tùy ý, tuy nhiên phải thống nhất trong toàn báo cáo.
+
+% Khi ký hiệu xuất hiện lần đầu tiên thì phải giải thích và đơn vị tính phải đi kèm ngay trong phương trình có ký hiệu đó.
+% Nếu cần thiết, danh mục của tất cả các ký hiệu, chữ viết tắt và nghĩa của chúng cần được liệt kê và để ở phần đầu của báo cáo.
+
+% Tất cả các phương trình cần được đánh số và để trong ngoặc đơn đặt bên phía lề phải.
+% Nếu một nhóm phương trình mang cùng một số thì những số này cũng được để trong ngoặc, hoặc mỗi phương trình trong nhóm phương trình (5.1) có thể được đánh số là (5.1.1), (5.1.2), (5.1.3).
+
+% \section{Viết tắt}
+
+% \textbf{Không lạm dụng việc viết tắt} trong báo cáo.
+% Chỉ viết tắt những từ, cụm từ hoặc thuật ngữ được sử dụng nhiều lần trong báo cáo.
+% Không viết tắt những cụm từ  dài, những mệnh đề; không viết tắt những cụm từ ít xuất hiện trong báo cáo.
+% Nếu cần viết tắt những từ thuật ngữ, tên các cơ quan, tổ chức,\ldots thì được viết tắt sau lần viết thứ nhất có kèm theo chữ viết tắt trong ngoặc đơn.
+% Nếu báo cáo có nhiều chữ viết tắt thì phải có bảng danh mục các chữ viết tắt (xếp theo thứ tự ABC) ở phần đầu báo cáo.
+
+% Nhắc lại: \textbf{không lạm dụng việc viết tắt} trong báo cáo.
+% Khi các bạn sử dụng từ viết tắt, người đọc sẽ phải lật lại những phần đã đọc, để tìm lại xem từ viết tắt đó nghĩa là gì.
+% Việc này sẽ làm chậm tốc độ đọc và sẽ khiến người đọc khó theo dõi báo cáo của bạn hơn.
+% Nếu có thể, hạn chế hoàn toàn việc dùng viết tắt.
+
+% \section{Tài liệu tham khảo và cách trích dẫn}
+
+% Mọi ý kiến, khái niệm có ý nghĩa, mang tính chất gợi ý không phải của riêng tác giả và mọi tham khảo khác phải được trích dẫn và chỉ ra nguồn trong danh mục Tài liệu tham khảo của báo cáo. Nguồn được trích dẫn phải được liệt kê chính xác trong danh mục Tài liệu tham khảo.
+
+% Việc trích dẫn, tham khảo chủ yếu nhằm thừa nhận nguồn của những ý tưởng có giá trị giúp người đọc theo được mạch suy nghĩ của tác giả, không làm trở ngại việc đọc.
+
+
+% Không trích dẫn những kiến thức phổ biến, mọi người đều biết cũng như không làm báo cáo nặng nề với những tham khảo trích dẫn.
+
+% Nếu không có điều kiện tiếp cận được một tài liệu gốc mà phải trích dẫn thông qua một tài liệu khác thì phải nêu ra trích dẫn này, đồng thời tài liệu gốc đó không được liệt kê trong danh mục tài liệu tham khảo của báo cáo.
