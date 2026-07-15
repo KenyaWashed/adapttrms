@@ -1,75 +1,216 @@
-# Adapting Large Language Models to Domains
+<p align="center">
+  <strong>TRƯỜNG ĐẠI HỌC KHOA HỌC TỰ NHIÊN</strong><br>
+  <strong>KHOA CÔNG NGHỆ THÔNG TIN</strong>
+</p>
 
-This repo contains the model, code and data for our paper [Adapting Large Language Models via Reading Comprehension](https://huggingface.co/papers/2309.09530)
+<p align="center">
+  <img src="./report/images/logo-khtn.png" width="120">
+</p>
 
-We explore **continued pre-training on domain-specific corpora** for large language models. While this approach enriches LLMs with domain knowledge, it significantly hurts their prompting ability for question answering. Inspired by human learning via reading comprehension, we propose a simple method to **transform large-scale pre-training corpora into reading comprehension texts**, consistently improving prompting performance across tasks in **biomedicine, finance, and law domains**. Our 7B model competes with much larger domain-specific models like BloombergGPT-50B.
+# Xây dựng mô hình học sâu trong lĩnh vực tài chính thông qua các mô hình ngôn ngữ lớn
 
-### 🤗 [2024/6/21] We release the 2nd version of AdaptLLM at [Instruction-Pretrain](https://huggingface.co/instruction-pretrain) 🤗
+**Chương trình chính quy — Khóa luận tốt nghiệp**
 
-**************************** **Updates** ****************************
-* 2024/6/22: Released the [benchmarking code](https://github.com/microsoft/LMOps/tree/main/adaptllm).
-* 2024/6/21: Released the 2nd version of AdaptLLM at [Instruction-Pretrain](https://huggingface.co/instruction-pretrain).
-* 2024/1/16: Our [research paper](https://huggingface.co/papers/2309.09530) has been accepted by ICLR 2024.
-* 2023/12/19: Released our [13B base models](https://huggingface.co/AdaptLLM/law-LLM-13B) developed from LLaMA-1-13B.
-* 2023/12/8: Released our [chat models](https://huggingface.co/AdaptLLM/law-chat) developed from LLaMA-2-Chat-7B.
-* 2023/9/18: Released our [paper](https://huggingface.co/papers/2309.09530), [code](https://github.com/microsoft/LMOps), [data](https://huggingface.co/datasets/AdaptLLM/law-tasks), and [base models](https://huggingface.co/AdaptLLM/law-LLM) developed from LLaMA-1-7B.
+| | Thông tin |
+|---|---|
+| **Sinh viên thực hiện** | Trần Duy Khang — 22120153 |
+| | Trần Mạnh Hùng — 22120117 |
+| **Giáo viên hướng dẫn** | TS. Nguyễn Tiến Huy |
+| | ThS. Nguyễn Trần Duy Minh |
+| **Thời gian** | Tp. Hồ Chí Minh, tháng 07/2026 |
 
+---
 
-# Domain-specific LLMs
-Our models of different domains are now available in Huggingface: [biomedicine-LLM](https://huggingface.co/AdaptLLM/medicine-LLM), [finance-LLM](https://huggingface.co/AdaptLLM/finance-LLM) and [law-LLM](https://huggingface.co/AdaptLLM/law-LLM), the performances of our AdaLLM compared to other domain-specific LLMs are:
+## Giới thiệu
+
+Repo này chứa mã nguồn, dữ liệu mẫu và các notebook thực nghiệm cho khóa luận tốt nghiệp **"Xây dựng mô hình học sâu trong lĩnh vực tài chính thông qua các mô hình ngôn ngữ lớn"**.
+
+Dự án dựa trên nghiên cứu [Adapting Large Language Models via Reading Comprehension](https://huggingface.co/papers/2309.09530) (ICLR 2024), áp dụng phương pháp **continued pre-training trên domain-specific corpora** kết hợp với kiến trúc **TinyRecursiveModel (TRM)** tự phát triển để đánh giá trên các bài toán tài chính.
+
+### Ý tưởng chính
+
+- **Chuyển đổi dữ liệu thô → Reading Comprehension**: Biến đổi văn bản pre-training thành dạng đọc hiểu, giúp LLM học domain knowledge mà vẫn giữ khả năng prompting.
+- **TinyRecursiveModel (TRM)**: Mô hình nhỏ gọn (~140M params) sử dụng cơ chế recursive reasoning, deep supervision, Mixture-of-Adapters, và RoPE.
+- **Đánh giá trên Finance benchmarks**: NER, FPB, FiQA_SA, Headline, ConvFinQA từ dataset [AdaptLLM/finance-tasks](https://huggingface.co/datasets/AdaptLLM/finance-tasks).
 
 <p align='center'>
     <img src="./images/comparison.png" width="700">
 </p>
 
-We also scale up the model size to 13B, and train from chat models: 
-* Scale up to 13B: [Biomedicine-LLM-13B](https://huggingface.co/AdaptLLM/medicine-LLM-13B), [Finance-LLM-13B](https://huggingface.co/AdaptLLM/finance-LLM-13B) and [Law-LLM-13B](https://huggingface.co/AdaptLLM/law-LLM-13B)
-* Chat models: [Biomedicine-Chat](https://huggingface.co/AdaptLLM/medicine-chat), [Finance-Chat](https://huggingface.co/AdaptLLM/finance-chat) and [Law-Chat](https://huggingface.co/AdaptLLM/law-chat)
+---
 
-# Domain-specific Tasks
-To easily reproduce our results, we have uploaded the filled-in zero/few-shot input instructions and output completions of each domain-specific task: [biomedicine-tasks](https://huggingface.co/datasets/AdaptLLM/medicine-tasks), [finance-tasks](https://huggingface.co/datasets/AdaptLLM/finance-tasks), and [law-tasks](https://huggingface.co/datasets/AdaptLLM/law-tasks).
+## Cấu trúc dự án
 
-# Data processing and benchmarking code
-## Install Dependencies
+```
+adapttrms/
+├── configs/                        # File cấu hình YAML
+│   ├── train.yaml                  #   Cấu hình huấn luyện TRM
+│   └── inference.yaml              #   Cấu hình suy luận
+├── data_samples/                   # Dữ liệu mẫu + SentencePiece models
+│   ├── input-raw-texts/            #   Văn bản thô đầu vào
+│   ├── domain.spm / general.spm    #   Mô hình SentencePiece
+│   └── README.md
+├── scripts/                        # Shell scripts
+│   ├── train.sh                    #   Huấn luyện
+│   ├── inference.sh                #   Suy luận & đánh giá
+│   └── README.md
+├── src/                            # Mã nguồn chính
+│   ├── models/
+│   │   ├── model.py                #   Factory functions tải mô hình
+│   │   └── tiny_recursive_model.py #   TinyRecursiveModel (TRM)
+│   ├── dataset_readers/
+│   │   ├── task.py                 #   Định nghĩa các task benchmark
+│   │   ├── train_dsr.py            #   Dataset reader (huấn luyện)
+│   │   └── inference_dsr.py        #   Dataset reader (suy luận)
+│   ├── data/collators.py           #   Data collator
+│   └── utils/                      #   Metric, cache, QA utils
+├── train.py                        # Entry point huấn luyện (Hydra)
+├── inference.py                    # Entry point suy luận (Hydra)
+├── raw2read.py                     # Chuyển đổi raw → reading comprehension
+├── adapttrm-runner.ipynb           # ★ Notebook chính (Kaggle inference)
+├── requirements.txt                # Thư viện phụ thuộc
+├── HuongDanCaiDat.txt              # Hướng dẫn cài đặt (tiếng Việt)
+├── HuongDanSuDung.txt              # Hướng dẫn sử dụng (tiếng Việt)
+└── report/                         # Báo cáo khóa luận (LaTeX)
+```
+
+---
+
+## Cài đặt
+
+### Yêu cầu
+- Python ≥ 3.8 (khuyến nghị 3.10+)
+- PyTorch ≥ 2.0 với CUDA (khuyến nghị CUDA 11.8+)
+- GPU NVIDIA ≥ 8GB VRAM
+
+### Các bước cài đặt
+
 ```bash
+# 1. Clone repo
+git clone https://github.com/KenyaWashed/adapttrms.git
+cd adapttrms
+
+# 2. Tạo môi trường ảo
+python -m venv venv
+# Windows:
+.\venv\Scripts\activate
+# Linux/macOS:
+source venv/bin/activate
+
+# 3. Cài PyTorch (ví dụ CUDA 11.8)
+pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu118
+
+# 4. Cài các thư viện phụ thuộc
 pip install -r requirements.txt
 ```
 
-## Data: Transfer Raw Corpora into Reading Comprehension
-Our method is very **simple**, highly **scalable** and **applicable** to any pre-training corpora.
+> 📖 Xem chi tiết tại [HuongDanCaiDat.txt](./HuongDanCaiDat.txt)
 
-Try transferring the raw texts in the [data_samples](./data_samples/README.md) folder:
-```
+---
+
+## Sử dụng
+
+### 1. Chuyển đổi dữ liệu thô → Reading Comprehension
+
+```bash
 python raw2read.py
 ```
 
-## Benchmark: Evaluate Our models on Domain-specific Tasks
-To evaluate our models on the domain-specific tasks:
+### 2. Huấn luyện TinyRecursiveModel
+
 ```bash
-# domain name, chosen from ['biomedicine', 'finance', 'law']
-DOMAIN='biomedicine'
+# Huấn luyện trên tất cả task finance
+python train.py
 
-# hf model names chosen from the following (NOT applicable to chat models):
-# ['AdaptLLM/medicine-LLM', 'AdaptLLM/finance-LLM', 'AdaptLLM/law-LLM', 
-#  'AdaptLLM/medicine-LLM-13B', 'AdaptLLM/finance-LLM-13B', 'AdaptLLM/law-LLM-13B',
-#  'instruction-pretrain/medicine-Llama3-8B', instruction-pretrain/finance-Llama3-8B]
-MODEL='instruction-pretrain/medicine-Llama3-8B'
-
-# if the model can fit on a single GPU: set MODEL_PARALLEL=False
-# elif the model is too large to fit on a single GPU: set MODEL_PARALLEL=True
-MODEL_PARALLEL=False
-
-# number of GPUs, chosen from [1,2,4,8]
-N_GPU=8
-
-# whether to add_bos_token, this is set to False for AdaptLLM, and True for instruction-pretrain
-add_bos_token=True
-
-bash scripts/inference.sh ${DOMAIN} ${MODEL} ${add_bos_token} ${MODEL_PARALLEL} ${N_GPU}
+# Hoặc tùy chỉnh
+python train.py task_name=NER num_epochs=10 batch_size=4 dim=384
 ```
-We include detailed instructions [here](./scripts/README.md)
 
-## Citation
+### 3. Inference & Evaluate
+
+#### ★ Cách chính: Dùng notebook trên Kaggle
+
+Mở file **[adapttrm-runner.ipynb](./adapttrm-runner.ipynb)** trên Kaggle, chạy các cell theo thứ tự:
+
+1. Clone repo & cài đặt thư viện
+2. Cấu hình cache HuggingFace
+3. Chạy `raw2read.py` (tùy chọn)
+4. Chạy inference trên toàn bộ finance tasks
+
+```bash
+# Cell chính trong notebook:
+DOMAIN='finance'
+MODEL_NAME='tiny_recursive'
+MODEL_TYPE='custom'
+N_GPU=2
+
+bash scripts/inference.sh $DOMAIN $MODEL_NAME False True $N_GPU $MODEL_TYPE \
+  vocab_size=50000 output_dir=/tmp/output res_dir=/tmp/res cache_dir=/tmp/cache
+```
+
+#### Cách thay thế: Chạy trực tiếp
+
+```bash
+# Mô hình custom TRM (với checkpoint)
+python inference.py \
+    model_name=tiny_recursive model_type=custom \
+    task_name=NER+FPB+FiQA_SA+Headline+ConvFinQA \
+    add_bos_token=False model_parallel=False \
+    checkpoint_path=./checkpoints/v7_all_tasks/best_ep5_step400.pt
+
+# Mô hình HuggingFace
+python inference.py \
+    model_name=AdaptLLM/finance-LLM \
+    task_name=NER+FPB+FiQA_SA+Headline+ConvFinQA \
+    add_bos_token=False model_parallel=False
+```
+
+> 📖 Xem chi tiết tại [HuongDanSuDung.txt](./HuongDanSuDung.txt)
+
+---
+
+## Finance Benchmark Tasks
+
+| Task | Loại | Metric | Dataset |
+|------|------|--------|---------|
+| **NER** | Text completion | Entity-level F1 | AdaptLLM/finance-tasks |
+| **FPB** | 3-class classification | Weighted F1 | AdaptLLM/finance-tasks |
+| **FiQA_SA** | 3-class classification | Weighted F1 | AdaptLLM/finance-tasks |
+| **Headline** | 2-class classification | AvgF1 | AdaptLLM/finance-tasks |
+| **ConvFinQA** | Text completion | Exact Match | AdaptLLM/finance-tasks |
+
+---
+
+## Kiến trúc TinyRecursiveModel (TRM)
+
+| Tham số | Giá trị |
+|---------|---------|
+| Hidden dim | 384 |
+| Attention heads | 6 |
+| Transformer layers | 3 (×2 effective) |
+| Latent recursions | 3 |
+| Improvement cycles | 3 |
+| Vocab size | 50,000 (GPT-2 tokenizer) |
+| Tổng params | ~140M |
+
+**Đặc điểm chính:**
+- Recursive reasoning với latent state `z` và prediction state `y`
+- Deep supervision qua nhiều improvement cycles
+- Mixture-of-Adapters cho task routing
+- RoPE (Rotary Position Embedding)
+- DeepNorm + LayerDrop cho training ổn định
+- Gradient checkpointing tiết kiệm ~30% VRAM
+
+---
+
+## Tài liệu tham khảo
+
+- **Paper gốc:** [Adapting Large Language Models via Reading Comprehension](https://huggingface.co/papers/2309.09530) — ICLR 2024
+- **Code gốc (Microsoft):** [LMOps/adaptllm](https://github.com/microsoft/LMOps/tree/main/adaptllm)
+- **Mô hình HuggingFace:** [AdaptLLM](https://huggingface.co/AdaptLLM) · [Instruction-Pretrain](https://huggingface.co/instruction-pretrain)
+
+### Citation
+
 ```bibtex
 @inproceedings{
 cheng2024adapting,
@@ -80,3 +221,9 @@ year={2024},
 url={https://openreview.net/forum?id=y886UXPEZ0}
 }
 ```
+
+---
+
+<p align="center">
+  <sub>Khóa luận tốt nghiệp — Khoa CNTT, Trường ĐH Khoa học Tự nhiên, ĐHQG-HCM — 07/2026</sub>
+</p>
