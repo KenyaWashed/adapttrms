@@ -30,24 +30,20 @@ Toàn bộ thực nghiệm được thực hiện trên nền tảng đám mây 
 \section{Mô tả dữ liệu thực nghiệm}
 \label{sec:data}
 
-Đề tài sử dụng bộ dữ liệu \texttt{AdaptLLM/finance-tasks} được công bố công khai trên nền tảng HuggingFace Hub, bao gồm năm bộ ngữ liệu (corpora) tiêu chuẩn trong lĩnh vực phân tích tài chính. Các bộ dữ liệu này được thiết kế và sử dụng trong công trình nghiên cứu \textit{``Adapting Large Language Models to Domains via Reading Comprehension''} (Cheng et al., 2024) nhằm đánh giá toàn diện năng lực của các mô hình ngôn ngữ trên các tác vụ tài chính đa dạng.
+Đề tài sử dụng bộ dữ liệu \texttt{AdaptLLM/finance-tasks} được công bố công khai trên nền tảng HuggingFace Hub, bao gồm ba bộ ngữ liệu (corpora) tiêu chuẩn trong lĩnh vực phân tích tài chính. Các bộ dữ liệu này được thiết kế và sử dụng trong công trình nghiên cứu \textit{``Adapting Large Language Models to Domains via Reading Comprehension''} (Cheng et al., 2024) nhằm đánh giá toàn diện năng lực của các mô hình ngôn ngữ trên các tác vụ tài chính đa dạng.
 
 \subsection{Mô tả chi tiết từng bộ ngữ liệu}
 
 \begin{enumerate}
-    \item \textbf{NER (Named Entity Recognition -- Nhận dạng Thực thể Tài chính):} Tác vụ sinh văn bản tự do (\texttt{class\_num = 1}). Mỗi mẫu đầu vào là một đoạn văn bản tài chính, đầu ra là danh sách các thực thể có tên (named entities) được nhận dạng dưới dạng ``\textit{Tên thực thể (Loại thực thể)}'', phân tách bằng dấu phẩy. Loại thực thể bao gồm: person, organization, location, v.v. Độ đo đánh giá: F1 ở cấp thực thể (entity-level F1) sử dụng thư viện \texttt{nereval}.
-    
     \item \textbf{FPB (Financial Phrase Bank -- Phân tích Cảm xúc Ngữ cảnh Tài chính):} Tác vụ phân loại 3 lớp (\texttt{class\_num = 3}): positive, negative, neutral. Mỗi mẫu là một câu được trích xuất từ báo cáo tài chính và tin tức kinh tế, được gán nhãn cảm xúc bởi nhiều chuyên gia tài chính. Độ đo đánh giá: F1 có trọng số (weighted F1-score).
     
     \item \textbf{FiQA\_SA (Financial Question Answering Sentiment Analysis -- Phân tích Cảm xúc Câu hỏi Tài chính):} Tác vụ phân loại 3 lớp (\texttt{class\_num = 3}): positive, negative, neutral. Dữ liệu bao gồm các câu hỏi và bình luận từ các diễn đàn tài chính (financial microblogs), đòi hỏi mô hình phải hiểu ngữ cảnh hội thoại để xác định cảm xúc. Độ đo đánh giá: F1 có trọng số (weighted F1-score).
     
     \item \textbf{Headline (Phân loại Tiêu đề Tin tức Tài chính):} Tác vụ phân loại nhị phân đa lớp (\texttt{class\_num = 2}) trên 9 loại tiêu đề khác nhau. Mỗi mẫu là một tiêu đề tin tức tài chính, cần được phân loại theo nhiều tiêu chí (ví dụ: liên quan đến giá cổ phiếu, đề cập công ty cụ thể, v.v.). Độ đo đánh giá: trung bình F1 có trọng số qua 9 lớp (average weighted F1 across 9 classes).
-    
-    \item \textbf{ConvFinQA (Conversational Financial Question Answering -- Trả lời Câu hỏi Tài chính Hội thoại):} Tác vụ sinh văn bản tự do (\texttt{class\_num = 1}). Đây là tác vụ khó nhất, đòi hỏi mô hình phải đọc hiểu bảng số liệu tài chính, theo dõi ngữ cảnh hội thoại đa lượt (multi-turn conversation), và thực hiện các phép tính toán số học chính xác (cộng, trừ, nhân, chia, tính phần trăm). Độ đo đánh giá: tỷ lệ khớp chính xác (exact match) giữa kết quả tính toán dự đoán và đáp án, với dung sai $10^{-2}$.
 \end{enumerate}
 
 \subsection{Quá trình thu thập và tiền xử lý}
-Toàn bộ năm bộ ngữ liệu được tải trực tiếp từ HuggingFace Hub thông qua thư viện \texttt{datasets}. Mỗi bộ ngữ liệu được tải bằng lệnh \texttt{load\_dataset(`AdaptLLM/finance-tasks', <config\_name>)} với \texttt{config\_name} tương ứng là \texttt{`NER'}, \texttt{`FPB'}, \texttt{`FiQA\_SA'}, \texttt{`Headline'}, hoặc \texttt{`ConvFinQA'}. Dữ liệu được chia thành hai tập: tập huấn luyện (train split) dùng cho Giai đoạn 2 (SFT), và tập kiểm tra (test split) dùng cho Giai đoạn 3 (Evaluation).
+Toàn bộ ba bộ ngữ liệu được tải trực tiếp từ HuggingFace Hub thông qua thư viện \texttt{datasets}. Mỗi bộ ngữ liệu được tải bằng lệnh \texttt{load\_dataset(`AdaptLLM/finance-tasks', <config\_name>)} với \texttt{config\_name} tương ứng là \texttt{`FPB'}, \texttt{`FiQA\_SA'}, hoặc \texttt{`Headline'}. Dữ liệu được chia thành hai tập: tập huấn luyện (train split) dùng cho Giai đoạn 2 (SFT), và tập kiểm tra (test split) dùng cho Giai đoạn 3 (Evaluation).
 
 Quá trình token hóa (tokenization) sử dụng tokenizer GPT-2 với các thiết lập:
 \begin{itemize}
@@ -69,15 +65,11 @@ Hệ thống đánh giá sử dụng các độ đo (metrics) chuyên biệt cho
  \hline
  \textbf{Tác vụ} & \textbf{Loại} & \textbf{Độ đo} & \textbf{Mô tả} \\
  \hline
- NER & Sinh văn bản & Entity-level F1 & F1-score ở cấp thực thể, đánh giá khớp cả tên và loại thực thể \\
- \hline
  FPB & Phân loại (3 lớp) & Weighted F1 & F1-score trung bình có trọng số theo số lượng mẫu mỗi lớp \\
  \hline
  FiQA\_SA & Phân loại (3 lớp) & Weighted F1 & F1-score trung bình có trọng số \\
  \hline
  Headline & Phân loại (2 lớp $\times$ 9) & Avg Weighted F1 & Trung bình F1 có trọng số qua 9 lớp tiêu đề \\
- \hline
- ConvFinQA & Sinh văn bản & Exact Match & Khớp chính xác kết quả số học (dung sai $10^{-2}$) \\
  \hline
 \end{tabular}
 \end{center}
@@ -86,13 +78,9 @@ Hệ thống đánh giá sử dụng các độ đo (metrics) chuyên biệt cho
 Các chi tiết kỹ thuật về cách tính toán từng độ đo:
 
 \begin{itemize}
-    \item \textbf{Entity-level F1 (NER):} Đầu ra sinh văn bản của mô hình được phân tách thành danh sách các thực thể bằng biểu thức chính quy trong hàm \texttt{parse\_ner}. Biểu thức chính quy có dạng \texttt{`([{\textbackslash}w][{\textbackslash}w{\textbackslash}s{\textbackslash}-{\textbackslash}.{\textbackslash}']*?){\textbackslash}s*({\textbackslash}([{\textasciicircum})}]+{\textbackslash}))'}, hỗ trợ nhận dạng cả thực thể đa từ (multi-word entities) như ``Goldman Sachs (organization)''. Kết quả được so sánh với nhãn chuẩn (ground truth) bằng thư viện \texttt{nereval} để tính F1 ở cấp thực thể (entity-level). Nếu mô hình không sinh ra thực thể hợp lệ nào, hệ thống kích hoạt pipeline NER dự phòng (fallback) từ HuggingFace Transformers để trích xuất thực thể từ văn bản đầu vào gốc.
-    
     \item \textbf{Weighted F1 (FPB, FiQA\_SA):} Sử dụng hàm \texttt{f1\_score} từ thư viện scikit-learn với tham số \texttt{average=`weighted'}, tính F1 riêng cho mỗi lớp rồi lấy trung bình có trọng số theo tỷ lệ mẫu trong mỗi lớp. Phương pháp này xử lý tốt vấn đề mất cân bằng lớp (class imbalance).
     
     \item \textbf{Average Weighted F1 (Headline):} Dữ liệu được nhóm theo 9 loại tiêu đề (\texttt{class\_id} từ 0 đến 8). F1 có trọng số được tính riêng cho mỗi loại, sau đó lấy trung bình cộng qua 9 loại: $\text{score} = \frac{1}{9}\sum_{c=0}^{8} \text{F1}_c^{\text{weighted}}$.
-    
-    \item \textbf{Exact Match (ConvFinQA):} Đầu ra sinh văn bản được trích xuất giá trị số bằng hàm \texttt{normalized\_num}, sử dụng biểu thức chính quy \texttt{`[-+]?[.]?[{\textbackslash}d]+(?:,{\textbackslash}d\{3\})*[{\textbackslash}.]?{\textbackslash}d*(?:[eE][-+]?{\textbackslash}d+)?[\%]*'} để phát hiện mọi dạng số (số nguyên, số thực, ký hiệu khoa học, phần trăm). Ký hiệu phần trăm (\%) được chuyển thành phép chia cho 100, dấu phẩy ngăn cách hàng nghìn được loại bỏ. Một dự đoán được coi là đúng nếu $|\text{pred} - \text{label}| \leq 10^{-2}$ (sử dụng \texttt{math.isclose} với \texttt{abs\_tol = 1e-2}).
 \end{itemize}
 
 Tất cả các điểm số (scores) được báo cáo dưới dạng phần trăm (nhân 100) để thuận tiện cho việc so sánh và trình bày kết quả.
@@ -101,33 +89,33 @@ Tất cả các điểm số (scores) được báo cáo dưới dạng phần t
 \label{sec:results}
 
 \subsection{Kết quả tổng hợp}
-Bảng~\ref{tab:results} trình bày chi tiết kết quả đánh giá hiệu năng (tính theo phần trăm, \%) của các mô hình trên năm bộ ngữ liệu tài chính tiêu chuẩn. Các mô hình được chia thành ba nhóm chính để tiện cho việc so sánh: (1) Nhóm các mô hình cơ sở tham chiếu (Benchmarks) có quy mô tham số lớn (từ 1 tỷ đến 7 tỷ tham số); (2) Nhóm các mô hình thử nghiệm mở rộng theo chiều rộng và chiều sâu (Scaling Experiments); và (3) Nhóm các mô hình đề xuất cỡ nhỏ (Tiny models) bao gồm kiến trúc cơ sở (v5) và kiến trúc Suy luận Đệ quy kết hợp Giám sát Sâu (v6).
+Bảng~\ref{tab:results} trình bày chi tiết kết quả đánh giá hiệu năng (tính theo phần trăm, \%) của các mô hình trên ba bộ ngữ liệu tài chính tiêu chuẩn. Các mô hình được chia thành ba nhóm chính để tiện cho việc so sánh: (1) Nhóm các mô hình cơ sở tham chiếu (Benchmarks) có quy mô tham số lớn (từ 1 tỷ đến 7 tỷ tham số); (2) Nhóm các mô hình thử nghiệm mở rộng theo chiều rộng và chiều sâu (Scaling Experiments); và (3) Nhóm các mô hình đề xuất cỡ nhỏ (Tiny models) bao gồm kiến trúc cơ sở (v5) và kiến trúc Suy luận Đệ quy kết hợp Giám sát Sâu (v6).
 
 \begin{table}[htp]
 \centering
 \caption{Kết quả đánh giá hiệu năng trên các tập dữ liệu tài chính (\%)}
 \label{tab:results}
 \resizebox{\textwidth}{!}{
-\begin{tabular}{|l|c|c|c|c|c|}
+\begin{tabular}{|l|c|c|c|}
 \hline
-\textbf{Mô hình / Phiên bản} & \textbf{ConvFinQA} & \textbf{FPB} & \textbf{FiQA\_SA} & \textbf{Headline} & \textbf{NER} \\
+\textbf{Mô hình / Phiên bản} & \textbf{FPB} & \textbf{FiQA\_SA} & \textbf{Headline} \\
 \hline
-\multicolumn{6}{|c|}{\textit{Nhóm Benchmark (Mô hình Ngôn ngữ Lớn - LLMs)}} \\
+\multicolumn{4}{|c|}{\textit{Nhóm Benchmark (Mô hình Ngôn ngữ Lớn - LLMs)}} \\
 \hline
-LLaMA 7B & 29.2 & 55.9 & 69.2 & 77.7 & 61.1 \\
-AdaptLLM 7B & 41.5 & 62.5 & 72.1 & 81.4 & 59.3 \\
-MobiLlama 1B & 1.5 & 40.99 & 56.1 & 66.6 & 65.7 \\
+LLaMA 7B & 55.9 & 69.2 & 77.7 \\
+AdaptLLM 7B & 62.5 & 72.1 & 81.4 \\
+MobiLlama 1B & 40.99 & 56.1 & 66.6 \\
 \hline
-\multicolumn{6}{|c|}{\textit{Nhóm Thử nghiệm Khám phá (Scaling / Ablations)}} \\
+\multicolumn{4}{|c|}{\textit{Nhóm Thử nghiệm Khám phá (Scaling / Ablations)}} \\
 \hline
-AdaptTRM (26M) & - & 12.1 & 47.9 & - & 0.0 \\
-Financial AdaptLLMs (Width Scaling) & 0.0 & \textbf{44.1} & 0.97 & 59.9 & 0.0 \\
-AdaptTRM (160M - Depth Scaling) & - & 24.3 & 18.6 & 60.7 & 0.0 \\
+AdaptTRM (26M) & 12.1 & 47.9 & - \\
+Financial AdaptLLMs (Width Scaling) & \textbf{44.1} & 0.97 & 59.9 \\
+AdaptTRM (160M - Depth Scaling) & 24.3 & 18.6 & 60.7 \\
 \hline
-\multicolumn{6}{|c|}{\textit{Nhóm Đề xuất (Mô hình Nhỏ gọn - Tiny Models)}} \\
+\multicolumn{4}{|c|}{\textit{Nhóm Đề xuất (Mô hình Nhỏ gọn - Tiny Models)}} \\
 \hline
-Financial AdaptLLMs v5 (Baseline nhỏ) & 0.0 & 13.2 & 47.9 & 23.5 & 0.0 \\
-AdaptTRMs v6 (Đề xuất cốt lõi) & \textbf{0.27} & 11.8 & \textbf{48.2} & \textbf{62.6} & \textbf{0.38} \\
+Financial AdaptLLMs v5 (Baseline nhỏ) & 13.2 & 47.9 & 23.5 \\
+AdaptTRMs v6 (Đề xuất cốt lõi) & 11.8 & \textbf{48.2} & \textbf{62.6} \\
 \hline
 \end{tabular}
 }
@@ -138,25 +126,18 @@ AdaptTRMs v6 (Đề xuất cốt lõi) & \textbf{0.27} & 11.8 & \textbf{48.2} & 
 Dựa trên số liệu từ Bảng~\ref{tab:results}, có thể rút ra một số nhận định sâu sắc về năng lực và giới hạn của kiến trúc TRM:
 
 \textbf{1. Sự vượt trội của v6 (TRM) so với v5 (Baseline nhỏ):}
-Khi so sánh trực tiếp hai mô hình có cùng quy mô tham số siêu nhỏ, phiên bản v6 (được trang bị cơ chế Suy luận Đệ quy, Giám sát Sâu, MoA và Numerical Projector) đã thể hiện sự áp đảo so với phiên bản v5 trên hầu hết các tác vụ. Điển hình nhất là trên tác vụ phân loại đa lớp phức tạp Headline, hiệu năng nhảy vọt từ 23.5\% (v5) lên 62.6\% (v6). Trên tác vụ FiQA\_SA, v6 (48.2\%) cũng vượt nhẹ v5 (47.9\%). Ở các tác vụ đòi hỏi khả năng sinh văn bản (NER, ConvFinQA), mặc dù điểm số tuyệt đối rất nhỏ, v6 đã phá vỡ rào cản 0.0\% của v5 (đạt 0.27\% cho ConvFinQA và 0.38\% cho NER). Điều này chứng minh rằng việc áp dụng cơ chế suy luận đệ quy đã giúp mô hình học được các biểu diễn ngữ nghĩa tốt hơn hẳn so với việc truyền thẳng dữ liệu một lần duy nhất.
+Khi so sánh trực tiếp hai mô hình có cùng quy mô tham số siêu nhỏ, phiên bản v6 (được trang bị cơ chế Suy luận Đệ quy, Giám sát Sâu, MoA và Numerical Projector) đã thể hiện sự áp đảo so với phiên bản v5 trên hầu hết các tác vụ. Điển hình nhất là trên tác vụ phân loại đa lớp phức tạp Headline, hiệu năng nhảy vọt từ 23.5\% (v5) lên 62.6\% (v6). Trên tác vụ FiQA\_SA, v6 (48.2\%) cũng vượt nhẹ v5 (47.9\%). Điều này chứng minh rằng việc áp dụng cơ chế suy luận đệ quy đã giúp mô hình học được các biểu diễn ngữ nghĩa tốt hơn hẳn so với việc truyền thẳng dữ liệu một lần duy nhất.
 
 \textbf{2. Hiệu quả đáng kinh ngạc trên các tác vụ phân loại (Classification Tasks):}
 Điểm nhấn đáng chú ý nhất của AdaptTRMs v6 là hiệu năng trên hai tập FiQA\_SA (48.2\%) và Headline (62.6\%). Bất chấp chênh lệch khổng lồ về số lượng tham số (chỉ khoảng hàng chục triệu tham số so với 1 tỷ tham số của MobiLlama), v6 đã tiệm cận rất gần với hiệu năng của MobiLlama 1B trên tác vụ Headline (62.6\% so với 66.6\%). Kết quả này khẳng định giả thuyết nghiên cứu (RQ2): mạng đệ quy sâu với cơ chế Giám sát Sâu và cổng MoA hoàn toàn đủ năng lực trích xuất các đặc trưng phân loại phức tạp ngang ngửa các mạng lớn truyền thống, qua đó tiết kiệm tối đa chi phí suy luận (inference cost).
 
-\textbf{3. Hạn chế trên các bài toán sinh văn bản và tính toán số học:}
-Trên hai tác vụ khó nhất là ConvFinQA (tính toán số học chính xác đa lượt) và NER (sinh chuỗi thực thể chính xác), hiệu năng của v6 vẫn còn khoảng cách rất xa so với các mô hình 1B/7B. Nguyên nhân cốt lõi bao gồm:
-\begin{itemize}
-    \item \textit{Giới hạn sức chứa không gian từ vựng (Vocabulary Capacity):} NER yêu cầu mô hình sinh ra chính xác các chuỗi ký tự theo đúng định dạng. Một mô hình siêu nhỏ có không gian ẩn quá bé để có thể ghi nhớ chính xác ánh xạ của 50.000 token trong từ vựng, dẫn đến việc không thể tạo ra các chuỗi văn bản mạch lạc.
-    \item \textit{Bản chất bài toán toán học:} ConvFinQA yêu cầu các phép tính (cộng, trừ, nhân, chia) chính xác đến hai chữ số thập phân. Dù đã được bổ sung Numerical Projector, một mạng nơ-ron nhỏ bé khó có thể mô phỏng một máy tính bỏ túi (calculator) thực thụ nếu không được cấp quyền gọi công cụ bên ngoài (tool-use).
-\end{itemize}
-
-\textbf{4. Vấn đề mất cân bằng trong dự đoán (Trường hợp FPB):}
+\textbf{3. Vấn đề mất cân bằng trong dự đoán (Trường hợp FPB):}
 Trên tập FPB, điểm F1 có trọng số của v6 (11.8\%) thấp hơn kỳ vọng (thấp hơn v5 13.2\% và cách xa các mô hình khác). Sự sụt giảm này có thể giải thích bởi hiện tượng sụp đổ dự đoán (prediction collapse) do giới hạn năng lực: vì nhãn phân bố không đều (neutral chiếm đa số), một mô hình nhỏ khi quá tải bởi việc tối ưu hóa đa tác vụ (multi-task learning) có thể đã hội tụ cục bộ vào một cấu hình bỏ qua toàn bộ một nhãn cụ thể, dẫn đến F1 score bị phạt nặng. MoA tuy giúp phân chia không gian biểu diễn nhưng chưa đủ để giải quyết xung đột gradient triệt để trên dữ liệu FPB.
 
 \subsection{Định hướng cải tiến tiếp theo}
 Từ những quan sát trên, nghiên cứu mở ra một số hướng đi tiềm năng để hoàn thiện kiến trúc trong tương lai:
 \begin{enumerate}
-    \item \textbf{Tích hợp kỹ thuật Truy xuất Tăng cường Sinh văn bản (RAG) hoặc Gọi Công cụ (Tool-Use):} Đối với bài toán tính toán như ConvFinQA, thay vì ép mô hình nhỏ phải học thuộc các phép toán, có thể huấn luyện mô hình sinh ra các lệnh gọi hàm (API calls) để đẩy phần tính toán cho một máy tính logic bên ngoài.
-    \item \textbf{Giải phóng sức ép từ vựng (Vocabulary Decoupling):} Áp dụng các kỹ thuật thu gọn từ vựng (vocabulary pruning) hoặc sử dụng biểu diễn ở cấp độ ký tự/byte cho mô hình siêu nhỏ để giảm bớt gánh nặng không gian tham số ở lớp sinh văn bản cuối cùng (LM Head), từ đó cải thiện kết quả NER.
     \item \textbf{Phân bổ MoA động (Dynamic Routing MoA):} Nghiên cứu các phương pháp định tuyến tinh vi hơn thay vì bộ định tuyến tuyến tính đơn giản, giúp hệ thống tách biệt hoàn toàn gradient giữa các tác vụ, xử lý triệt để hiện tượng sụt giảm hiệu năng trên tập FPB khi huấn luyện đa tác vụ.
+    \item \textbf{Tăng dung lượng mô hình có chọn lọc (Selective Scaling):} Mở rộng chiều ẩn hoặc số adapter chuyên biệt cho từng tác vụ thay vì tăng toàn bộ mô hình, nhằm cải thiện hiệu năng trên các tác vụ phân loại mà vẫn giữ nguyên tính nhỏ gọn.
+    \item \textbf{Kỹ thuật huấn luyện nâng cao:} Áp dụng curriculum learning, focal loss, hoặc task-specific loss weighting để xử lý tốt hơn vấn đề mất cân bằng lớp và xung đột gradient trong huấn luyện đa tác vụ.
 \end{enumerate}
