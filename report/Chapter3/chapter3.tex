@@ -1,0 +1,841 @@
+\chapter{Phương pháp đề xuất}
+\label{Chapter3}
+
+\section{Cơ sở lý thuyết}
+
+Phần này trình bày các nền tảng lý thuyết cốt lõi được ứng dụng trực tiếp trong kiến trúc Tiny Recursive Model (TRM) và luồng xử lý (pipeline) của đề tài. Mỗi thành phần lý thuyết dưới đây đều có cài đặt tương ứng trong mã nguồn và đóng vai trò thiết yếu trong việc đảm bảo hiệu năng của mô hình. Cụ thể như sau:
+\begin{itemize}
+    \item \textbf{RMSNorm} và \textbf{RoPE} đảm bảo biểu diễn đặc trưng ổn định và mã hóa vị trí tương đối chính xác, giúp mô hình hội tụ nhanh ngay cả khi có số lượng tham số nhỏ.
+    \item \textbf{SwiGLU} tăng cường tính phi tuyến và khả năng biểu diễn của Mạng truyền thẳng (FFN) mà không làm tăng quá mức chi phí tính toán.
+    \item \textbf{DeepNorm} và \textbf{LayerDrop (Stochastic Depth)} đóng vai trò then chốt trong việc kiểm soát sự bùng nổ gradient và hiện tượng quá khớp (overfitting) khi mô hình thực hiện cơ chế đệ quy (tương đương với một mạng cực kỳ sâu).
+    \item Các module mở rộng như \textbf{Mixture-of-Adapters (MoA)} và \textbf{Numerical Projector/Fusion} cung cấp khả năng thích ứng linh hoạt với đa nhiệm (multi-task) và dữ liệu có yếu tố số học đặc thù của miền tài chính.
+\end{itemize}
+
+\subsection{Tổng quan Kiến trúc Tổng thể (Architecture Overview)}
+Trước khi đi sâu vào chi tiết toán học của từng thành phần, cấu trúc luồng dữ liệu (data flow) và cách các khối (building blocks) kết nối với nhau trong kiến trúc Tiny Recursive Model (TRM) được thiết kế theo một quy trình chặt chẽ:
+\begin{enumerate}
+    \item \textbf{Đầu vào (Input Layer):} Văn bản đầu vào được mã hóa thành các token, sau đó đi qua lớp nhúng từ vựng (Token Embedding) và nhúng vị trí (Position Embedding) để tạo ra các biểu diễn vector ban đầu. Nếu văn bản chứa các giá trị số (numerical values), chúng sẽ được trích xuất riêng và xử lý qua \textbf{Numerical Projector}.
+    \item \textbf{Khởi tạo Trạng thái (State Initialization):} Khác với các mạng truyền thẳng thông thường, TRM khởi tạo hai không gian trạng thái song song: trạng thái suy luận $\mathbf{z}$ (để tư duy) và trạng thái dự đoán $\mathbf{y}$ (bản nháp câu trả lời).
+    \item \textbf{Vòng lặp Đệ quy (Recursive Mechanism):} Đây là "trái tim" của mô hình. Các trạng thái $\mathbf{z}$ và $\mathbf{y}$ liên tục được truyền qua \textit{cùng một} mạng Transformer (weight sharing) lặp đi lặp lại nhiều lần (gọi là các cycles). Ở mỗi vòng lặp, thông tin số học được bơm vào $\mathbf{z}$ thông qua \textbf{Numerical Fusion}.
+    \item \textbf{Bên trong khối Transformer (Building Block):} Khi dữ liệu đi vào khối Transformer, nó tuần tự đi qua lớp tiền chuẩn hóa \textbf{RMSNorm}, mã hóa vị trí \textbf{RoPE}, và cơ chế \textbf{Tự Chú ý (Self-Attention)}. Sau đó, nó đi qua hàm kích hoạt \textbf{SwiGLU}. Để kiểm soát độ sâu khi lặp lại nhiều lần, \textbf{DeepNorm} và \textbf{LayerDrop} được áp dụng ở các kết nối tắt (residual connections). Cuối cùng, tín hiệu được định tuyến qua cổng \textbf{Mixture-of-Adapters (MoA)} để điều chỉnh chuyên biệt cho từng loại tác vụ (NER, FPB, v.v.).
+    \item \textbf{Đầu ra (Output Layer):} Ở chu kỳ đệ quy cuối cùng, trạng thái dự đoán $\mathbf{y}$ được chiếu qua lớp Linear Head (chia sẻ trọng số với lớp Embedding ban đầu) để tính toán phân phối xác suất từ vựng, từ đó sinh ra câu trả lời cuối cùng.
+\end{enumerate}
+
+\subsection{Luồng xử lý từ Input đến Output}
+\label{sec:pipeline_flow}
+
+Hệ thống Tiny Recursive Model (TRM) được mô tả chi tiết trong Hình~\ref{fig:trm_arch_diagram}, trong đó hình minh họa cụ thể với bài toán tài chính. Các thành phần được phân biệt bằng hệ thống màu có nguyên tắc: các khối \textit{Đầu vào/Đầu ra} (Input/Output) cùng màu xanh dương, các lớp \textit{Embedding} cùng màu xanh lá, các lớp bên trong \textit{Transformer Block} cùng màu đỏ, các kỹ thuật \textit{Regularization} (DeepNorm, LayerDrop) màu tím, các module \textit{Adapter/Numerical} (MoA, Numerical Fusion) màu nâu, và các khối \textit{Quản lý trạng thái} (State) màu cam. Luồng dữ liệu (data flow) đi từ đầu vào tới đầu ra được thực hiện qua các bước sau:
+
+\begin{enumerate}
+  \item \textbf{Tiền xử lý và Embedding (Input Layer):} Văn bản đầu vào được token hoá, sau đó đưa qua lớp Token Embedding và Position Embedding để tạo ra biểu diễn tensor $\mathbf{x}$. Nếu dữ liệu có chứa các giá trị số (numerical values), chúng sẽ được trích xuất riêng và đi qua khối \textbf{Numerical Projector} để tạo ra embedding số $\mathbf{n}$. Ví dụ: với văn bản tài chính đầu vào là ``Operating profit fell to EUR 31.1 mn from EUR 37.1 mn'', hệ thống sẽ mã hóa phần văn bản tự nhiên thành $\mathbf{x}$, đồng thời các con số ``31.1, 37.1'' được chiếu qua lớp Dense kết hợp hàm kích hoạt SiLU để tạo ra đặc trưng số $\mathbf{n}$.
+  \item \textbf{Khởi tạo trạng thái (State Initialization):} Khác với các mạng truyền thẳng, TRM khởi tạo hai không gian trạng thái song song: trạng thái suy luận $\mathbf{z}_0$ và trạng thái dự đoán $\mathbf{y}_0$. Cả hai được sinh ngẫu nhiên từ đầu.
+  \item \textbf{Vòng lặp đệ quy (Recursive Processing):} Quá trình đệ quy được thiết kế tinh gọn và mô phỏng lại cách con người suy luận, gồm hai cấp độ lặp chính (được biểu diễn bằng khối trung tâm trong Hình~\ref{fig:trm_arch_diagram}):
+    \begin{enumerate}
+      \item \textbf{Cập nhật suy luận ẩn ($m$ lần):} Tại mỗi bước, mô hình nhận đầu vào $\mathbf{x}$, vector đặc trưng số $\mathbf{n}$, trạng thái dự đoán $\mathbf{y}$ và trạng thái suy luận $\mathbf{z}$ hiện tại. Thông tin này được đưa qua khối \textbf{Shared Transformer Block} để cập nhật lại $\mathbf{z}$. Quá trình này lặp lại $m$ lần (latent recursions) nhằm suy luận sâu hơn về ngữ cảnh bài toán.
+      \item \textbf{Cập nhật dự đoán:} Tại bước thứ $m+1$, dựa trên trạng thái $\mathbf{z}$ đã được tinh chỉnh, mô hình sử dụng lại khối Transformer để cập nhật trạng thái dự đoán $\mathbf{y}$.
+      \item \textbf{Chu kỳ cải thiện và Giám sát sâu ($n$ lần):} Toàn bộ quá trình trên (cập nhật $\mathbf{z}$ $m$ lần và $\mathbf{y}$ $1$ lần) được lặp lại $n$ lần (tương ứng với các chu kỳ cải thiện -- Improvement Cycles và Deep Supervision). Tại mỗi chu kỳ, hàm mất mát có thể được tính toán và một số bước sẽ ngắt đồ thị tính toán (\texttt{detach()}) để tiết kiệm bộ nhớ.
+    \end{enumerate}
+    Tổng số lần mô hình xử lý qua khối Transformer là $M = n \times (m + 1)$ lần (interactions), tạo ra một mạng có độ sâu hiệu dụng cực lớn mà chỉ sử dụng một bộ tham số duy nhất.
+\begin{figure}[htp]
+  \centering
+  \includegraphics[width=0.95\textwidth]{trm_arch_scientific.png}
+  \caption{Kiến trúc và pipeline huấn luyện của Tiny Recursive Model (TRM) áp dụng cho bài toán tài chính. Quá trình xử lý đệ quy được chia thành $m$ vòng lặp cập nhật trạng thái suy luận ẩn (latent reasoning) và $n$ chu kỳ cải thiện tổng thể (deep supervision), mô phỏng cơ chế suy luận tuần tự. Thanh dưới cùng mô tả cấu hình huấn luyện chi tiết.}
+  \label{fig:trm_arch_diagram}
+\end{figure}
+  \item \textbf{Đầu ra (Output Layer):} Sau khi hoàn tất toàn bộ $M = n \times (m+1)$ vòng lặp đệ quy, trạng thái dự đoán $\mathbf{y}$ cuối cùng (Final $\mathbf{y}$) sẽ được đưa qua lớp Linear Head (chia sẻ trọng số với lớp Token Embedding) để tính toán phân phối xác suất từ vựng (Vocabulary Probability Distribution). Văn bản đầu ra được sinh theo cơ chế tự hồi quy (autoregressive generation), trong đó mỗi token mới được sinh dựa trên toàn bộ chuỗi token trước đó. Phụ thuộc vào từng tác vụ tài chính cụ thể, hệ thống sẽ trả về các kết quả khác nhau. Ví dụ: với câu đầu vào mang tính tiêu cực ở trên, nếu áp dụng bài toán phân loại cảm xúc (FPB), đầu ra sinh ra sẽ là nhãn ``negative''; với bài toán nhận diện thực thể (NER), hệ thống sẽ trích xuất các tổ chức dưới dạng ``SEC (org), Tesla (org)''; và đối với bài toán hỏi--đáp tính toán (ConvFinQA), mô hình sẽ sinh ra phương trình toán học tương ứng như ``$100 + 150 = 250$''.
+\end{enumerate}
+
+
+% \subsection{Kiến trúc mô hình}
+% \label{sec:model_architecture}
+
+% Hệ thống Tiny Recursive Model (TRM) được mô tả trong Hình~\ref{fig:trm_arch_diagram}. Kiến trúc bao gồm:
+% \begin{itemize}
+%   \item \textbf{Input Layer}: Token Embedding + Position Embedding.
+%   \item \textbf{Numerical Projector}: Nhúng các giá trị số.
+%   \item \textbf{State Initialization}: Khởi tạo trạng thái suy luận $z$ và dự đoán $y$.
+%   \item \textbf{Recursive Mechanism}: Vòng lặp đệ quy sử dụng cùng một \textit{Transformer Block} (RMSNorm, RoPE, Self-Attention, SwiGLU, DeepNorm, LayerDrop, Mixture‑of‑Adapters).
+%   \item \textbf{Numerical Fusion}: Kết hợp $z$ và embedding số.
+%   \item \textbf{Output Layer}: Linear Head tạo phân phối xác suất.
+% \end{itemize}
+
+% \begin{figure}[htp]
+%   \centering
+%   \begin{tikzpicture}[node distance=1.2cm, auto, >=stealth, thick]
+%     % Thêm align=center vào các node
+%     \node[draw, rounded corners, align=center, minimum width=2.5cm, minimum height=0.8cm] (input) {Input Layer\\Token + Pos Emb};
+%     \node[draw, rounded corners, align=center, below=of input] (numproj) {Numerical Projector};
+%     \node[draw, rounded corners, align=center, left=1.2cm of input] (state) {State Init\\$z$, $y$};
+%     \node[draw, rounded corners, align=center, below=of numproj] (fusion) {Numerical Fusion};
+%     \node[draw, rounded corners, align=center, below=2cm of state] (transformer) {Transformer Block\\(RMSNorm, RoPE, Self-Attention, SwiGLU, DeepNorm, LayerDrop, MoA)};
+%     \node[draw, rounded corners, align=center, below=of transformer] (output) {Output Layer\\Linear Head};
+
+%     \draw[->] (input) -- (transformer);
+%     \draw[->] (numproj) -- (fusion);
+%     \draw[->] (state) -- (fusion);
+%     \draw[->] (fusion) -- (transformer);
+%     \draw[->] (transformer) -- (output);
+%   \end{tikzpicture}
+%   \caption{Kiến trúc Tiny Recursive Model (TRM)}
+%   \label{fig:trm_arch_diagram}
+% \end{figure}
+
+Mô hình hoạt động dựa trên triết lý: "Thay vì xếp chồng hàng chục lớp Transformer khác nhau làm phình to dung lượng mô hình, ta chỉ dùng một số ít lớp nhưng lặp lại chúng nhiều lần để mô hình tự đào sâu suy nghĩ (deepen its reasoning)".
+
+\subsection{Chuẩn hóa Bình phương Trung bình Căn (Root Mean Square Normalization -- RMSNorm)}
+Trong các kiến trúc Transformer hiện đại, kỹ thuật chuẩn hóa lớp (Layer Normalization -- LayerNorm) là một thành phần không thể thiếu nhằm ổn định quá trình huấn luyện mạng nơ-ron sâu. LayerNorm truyền thống chuẩn hóa vector đặc trưng bằng cách trừ đi trung bình (mean) và chia cho độ lệch chuẩn (standard deviation) trên toàn bộ các chiều đặc trưng. Tuy nhiên, phép tính trung bình tâm hóa (mean-centering) này gây ra chi phí tính toán bổ sung và, theo các nghiên cứu gần đây, không đóng góp đáng kể vào tính ổn định của quá trình huấn luyện.
+
+RMSNorm, được đề xuất bởi Zhang và Sennrich (2019), đơn giản hóa quá trình chuẩn hóa bằng cách loại bỏ hoàn toàn bước tính trung bình, chỉ sử dụng giá trị bình phương trung bình căn (Root Mean Square -- RMS) để tái chuẩn hóa biên độ (magnitude) của vector:
+
+\begin{equation} \label{eq:rmsnorm}
+\text{RMSNorm}(\mathbf{x}) = \frac{\mathbf{x}}{\text{RMS}(\mathbf{x})} \odot \boldsymbol{\gamma}, \quad \text{RMS}(\mathbf{x}) = \sqrt{\frac{1}{d}\sum_{i=1}^{d} x_i^2 + \epsilon}
+\end{equation}
+
+\noindent trong đó $\mathbf{x} \in \mathbb{R}^d$ là vector đầu vào có chiều $d$, $\epsilon$ là hằng số ổn định số học nhỏ (mặc định $\epsilon = 10^{-6}$) nhằm tránh phép chia cho không, $\boldsymbol{\gamma} \in \mathbb{R}^d$ là vector trọng số có thể học được (learnable scale parameter), và $\odot$ ký hiệu phép nhân Hadamard (element-wise multiplication). Trong cài đặt thực tế (lớp \texttt{RMSNorm} trong mã nguồn), $\boldsymbol{\gamma}$ được khởi tạo bằng vector toàn một ($\mathbf{1}_d$), nghĩa là ban đầu phép chuẩn hóa chỉ tái tỷ lệ biên độ mà không thay đổi hướng (direction) của vector.
+
+RMSNorm được sử dụng ở chế độ tiền chuẩn hóa (pre-normalization -- Pre-Norm), tức là được áp dụng \textit{trước} mỗi lớp con (sub-layer), bao gồm khối Tự Chú ý (Self-Attention) và khối Mạng truyền thẳng (Feed-Forward Network -- FFN), trong mỗi lớp Transformer. Chiến lược Pre-Norm đã được chứng minh là giúp ổn định gradient trong các mạng rất sâu tốt hơn so với Post-Norm truyền thống, đặc biệt quan trọng khi mạng được sử dụng đệ quy qua nhiều vòng lặp như trong TRM.
+
+\subsection{Mã hóa Vị trí Xoay (Rotary Position Embedding -- RoPE)}
+Để mã hóa thông tin vị trí của các token trong chuỗi đầu vào, đề tài áp dụng kỹ thuật Mã hóa Vị trí Xoay (Rotary Position Embedding -- RoPE) được đề xuất bởi Su et al. (2021) \cite{su2024roformer}. Khác với phương pháp mã hóa vị trí tuyệt đối (absolute positional encoding) truyền thống — vốn cộng trực tiếp một vector vị trí vào biểu diễn token — RoPE nhúng thông tin vị trí vào các vector truy vấn (query, $\mathbf{q}$) và khóa (key, $\mathbf{k}$) của cơ chế Attention thông qua phép xoay (rotation) trong không gian hai chiều.
+
+Cụ thể, chiều đặc trưng $d_h$ (head dimension) được chia thành $d_h / 2$ cặp, mỗi cặp $(x_{2i}, x_{2i+1})$ được xoay một góc phụ thuộc vào vị trí $t$ của token. Tần số xoay cho cặp thứ $i$ được xác định bởi:
+
+\begin{equation} \label{eq:rope_freq}
+\theta_i = 10000^{-2i/d_h}, \quad i = 0, 1, \ldots, d_h/2 - 1
+\end{equation}
+
+Phép biến đổi RoPE tại vị trí $t$ được diễn đạt dưới dạng phép xoay ma trận $2 \times 2$:
+
+\begin{equation} \label{eq:rope}
+\begin{pmatrix} q'_{2i} \\ q'_{2i+1} \end{pmatrix} = \begin{pmatrix} \cos(t\theta_i) & -\sin(t\theta_i) \\ \sin(t\theta_i) & \cos(t\theta_i) \end{pmatrix} \begin{pmatrix} q_{2i} \\ q_{2i+1} \end{pmatrix}
+\end{equation}
+
+\noindent Phép biến đổi tương tự cũng được áp dụng cho vector khóa $\mathbf{k}$. Nhờ tính chất của phép xoay, tích vô hướng giữa $\mathbf{q}'$ và $\mathbf{k}'$ sau khi áp dụng RoPE chỉ phụ thuộc vào khoảng cách tương đối $(t_q - t_k)$ giữa hai token, chứ không phụ thuộc vào vị trí tuyệt đối. Tính chất này cho phép mô hình tổng quát hóa tốt hơn trên các chuỗi có độ dài đa dạng.
+
+Trong cài đặt thực tế, lớp \texttt{RotaryEmbedding} tính trước (pre-compute) và lưu vào bộ đệm (cache) các giá trị $\cos(t\theta_i)$ và $\sin(t\theta_i)$ cho toàn bộ các vị trí từ $t = 0$ đến $t = \texttt{max\_seq\_len} - 1$. Hàm \texttt{apply\_rotary\_pos\_emb} sau đó áp dụng phép xoay đồng thời lên cả $\mathbf{Q}$ và $\mathbf{K}$ (có kích thước $[B, n_h, T, d_h]$) thông qua phép toán vector hóa hiệu quả:
+
+\begin{equation}
+\mathbf{q}' = \mathbf{q} \odot \cos + \text{rotate\_half}(\mathbf{q}) \odot \sin
+\end{equation}
+
+\noindent trong đó $\text{rotate\_half}(\mathbf{q})$ hoán đổi và đảo dấu nửa sau của vector đặc trưng: $[x_1, x_2, \ldots, x_{d/2}, x_{d/2+1}, \ldots, x_d] \rightarrow [-x_{d/2+1}, \ldots, -x_d, x_1, \ldots, x_{d/2}]$.
+
+\subsection{Hàm kích hoạt Swish kết hợp Cổng Tuyến tính (SwiGLU)}
+Khối Mạng truyền thẳng (Feed-Forward Network -- FFN) trong mỗi lớp Transformer của TRM sử dụng hàm kích hoạt SwiGLU, một biến thể hiệu quả của kiến trúc Gated Linear Unit (GLU) được đề xuất bởi Shazeer (2020) và được áp dụng rộng rãi trong các mô hình ngôn ngữ lớn hiện đại như LLaMA, PaLM và Gemma. SwiGLU kết hợp hàm kích hoạt Swish (còn gọi là SiLU -- Sigmoid Linear Unit) với cơ chế cổng (gating mechanism), cho phép mạng tự động điều chỉnh lượng thông tin được truyền qua:
+
+\begin{equation} \label{eq:swiglu}
+\text{SwiGLU}(\mathbf{x}) = \mathbf{W}_2 \Big( \underbrace{\text{SiLU}(\mathbf{W}_1 \mathbf{x})}_{\text{nhánh kích hoạt}} \odot \underbrace{\mathbf{W}_3 \mathbf{x}}_{\text{nhánh cổng}} \Big)
+\end{equation}
+
+\noindent trong đó:
+\begin{itemize}
+    \item $\mathbf{W}_1 \in \mathbb{R}^{d_{\text{ff}} \times d}$ và $\mathbf{W}_3 \in \mathbb{R}^{d_{\text{ff}} \times d}$: hai ma trận chiếu (projection) song song từ không gian $d$ chiều lên không gian ẩn $d_{\text{ff}}$ chiều. Nhánh $\mathbf{W}_1$ đi qua hàm kích hoạt SiLU, trong khi nhánh $\mathbf{W}_3$ đóng vai trò cổng điều khiển.
+    \item $\mathbf{W}_2 \in \mathbb{R}^{d \times d_{\text{ff}}}$: ma trận chiếu ngược từ không gian ẩn về không gian ban đầu.
+    \item $\text{SiLU}(x) = x \cdot \sigma(x)$ với $\sigma(\cdot)$ là hàm sigmoid: hàm kích hoạt mượt, tự cổng (self-gated), có gradient không bao giờ bằng không, giúp cải thiện luồng gradient so với ReLU.
+    \item $\odot$: phép nhân Hadamard (element-wise).
+\end{itemize}
+
+Trong cài đặt, chiều ẩn được xác định theo chuẩn của LLaMA: $d_{\text{ff}} = \lfloor \frac{8}{3} \times d \rfloor$. Với $d = 384$, ta có $d_{\text{ff}} = 1024$. Tất cả các ma trận tuyến tính trong SwiGLU đều không sử dụng bias (\texttt{bias=False}) nhằm giảm tổng số lượng tham số. So với FFN truyền thống sử dụng ReLU (chỉ có hai ma trận $\mathbf{W}_1, \mathbf{W}_2$), SwiGLU sử dụng ba ma trận nhưng với chiều ẩn nhỏ hơn ($\frac{8}{3}d$ thay vì $4d$), qua đó giữ tổng số tham số gần tương đương trong khi cung cấp khả năng biểu diễn phi tuyến phong phú hơn.
+
+\subsection{Cơ chế Tự Chú ý Nhân quả Đa đầu (Multi-Head Causal Self-Attention)}
+Thành phần trung tâm của mỗi lớp Transformer trong TRM là cơ chế Tự Chú ý Nhân quả Đa đầu (Multi-Head Causal Self-Attention). Cơ chế này cho phép mỗi token trong chuỗi tập hợp (aggregate) thông tin từ tất cả các token trước nó, nhưng không từ các token phía sau, thông qua một ma trận che phủ nhân quả (causal mask). Đây là yêu cầu bắt buộc cho mô hình ngôn ngữ tự hồi quy (autoregressive language model).
+
+Cụ thể, với đầu vào $\mathbf{X} \in \mathbb{R}^{B \times T \times d}$ (batch $B$, chiều dài chuỗi $T$, chiều đặc trưng $d$), cơ chế hoạt động theo các bước sau:
+
+\textbf{Bước 1 -- Chiếu tuyến tính:} Nếu sử dụng Standard Multi-Head Attention ($n_h = n_{kv}$), vector $\mathbf{X}$ được chiếu thành ba thành phần Query ($\mathbf{Q}$), Key ($\mathbf{K}$), Value ($\mathbf{V}$) qua một phép chiếu chung:
+\begin{equation}
+[\mathbf{Q}; \mathbf{K}; \mathbf{V}] = \mathbf{X} \mathbf{W}_{qkv}, \quad \mathbf{W}_{qkv} \in \mathbb{R}^{d \times 3d}
+\end{equation}
+Nếu sử dụng Grouped Query Attention (GQA, $n_{kv} < n_h$), Query và Key--Value được chiếu riêng:
+\begin{equation}
+\mathbf{Q} = \mathbf{X}\mathbf{W}_q, \quad [\mathbf{K}; \mathbf{V}] = \mathbf{X}\mathbf{W}_{kv}
+\end{equation}
+với $\mathbf{W}_q \in \mathbb{R}^{d \times d}$ và $\mathbf{W}_{kv} \in \mathbb{R}^{d \times 2n_{kv}d_h}$. Các nhóm head chia sẻ cùng $\mathbf{K}$ và $\mathbf{V}$, giảm bộ nhớ sử dụng.
+
+\textbf{Bước 2 -- Áp dụng RoPE:} Sau khi reshape $\mathbf{Q}$ và $\mathbf{K}$ thành $[B, n_h, T, d_h]$, phép xoay vị trí RoPE (Công thức~\ref{eq:rope}) được áp dụng.
+
+\textbf{Bước 3 -- Tính điểm Attention:}
+\begin{equation} \label{eq:attention}
+\mathbf{A} = \text{softmax}\left(\frac{\mathbf{Q}\mathbf{K}^T}{\sqrt{d_h}} + \mathbf{M}_{\text{causal}} + \mathbf{M}_{\text{pad}}\right)\mathbf{V}
+\end{equation}
+trong đó:
+\begin{itemize}
+    \item $\mathbf{M}_{\text{causal}}$: ma trận tam giác trên với giá trị $-\infty$ tại vị trí $(i, j)$ nếu $j > i$, được tính trước (pre-computed) khi khởi tạo mô hình.
+    \item $\mathbf{M}_{\text{pad}}$: ma trận che phủ đệm (padding mask), gán $-\infty$ tại các vị trí key tương ứng với token đệm. Ma trận này có shape $[B, 1, 1, T]$ và được broadcast lên tất cả các head.
+    \item Sau phép softmax, các hàng bị che phủ hoàn toàn (all $-\infty$) có thể sinh ra giá trị NaN; hàm \texttt{torch.nan\_to\_num} được áp dụng để thay thế bằng $0$.
+\end{itemize}
+
+\textbf{Bước 4 -- Chiếu đầu ra:} Kết quả Attention từ tất cả các head được nối lại (concatenate) và chiếu qua $\mathbf{W}_o \in \mathbb{R}^{d \times d}$:
+\begin{equation}
+\text{MultiHead}(\mathbf{X}) = \text{Concat}(\mathbf{A}_1, \ldots, \mathbf{A}_{n_h}) \mathbf{W}_o
+\end{equation}
+
+Trong cấu hình mặc định, mô hình sử dụng $n_h = 6$ head với $d_h = d / n_h = 384 / 6 = 64$ chiều mỗi head.
+
+\subsection{Chuẩn hóa Sâu (DeepNorm) và Loại bỏ Lớp Ngẫu nhiên (LayerDrop / Stochastic Depth)}
+Để ổn định quá trình huấn luyện mạng Transformer khi số lớp tăng lên — đặc biệt khi mạng được tái sử dụng đệ quy qua nhiều vòng lặp, khiến độ sâu hiệu dụng (effective depth) rất lớn — đề tài áp dụng đồng thời hai kỹ thuật:
+
+\subsubsection{DeepNorm}
+DeepNorm, được đề xuất bởi Wang et al. (2022) \cite{wang2024deepnet}, điều chỉnh hệ số tỷ lệ trong kết nối tắt (residual connection) dựa trên tổng số lớp $N$ của mạng. Với mỗi lớp Transformer, kết nối tắt được sửa đổi thành:
+\begin{equation} \label{eq:deepnorm_residual}
+\mathbf{x}_{\text{out}} = \mathbf{x}_{\text{in}} + \alpha \cdot \text{SubLayer}\big(\text{RMSNorm}(\mathbf{x}_{\text{in}})\big)
+\end{equation}
+đồng thời, đầu ra của các phép chiếu cuối cùng trong Attention ($\mathbf{W}_o$) và FFN ($\mathbf{W}_2$, $\mathbf{W}_3$) được nhân với hệ số $\beta$:
+\begin{equation} \label{eq:deepnorm}
+\alpha = (2N)^{1/4}, \quad \beta = (2N)^{-1/4}
+\end{equation}
+Ý nghĩa trực quan: $\alpha > 1$ tăng cường tín hiệu từ kết nối tắt (giúp gradient lan truyền ngược dễ dàng hơn), còn $\beta < 1$ giảm biên độ đầu ra của sub-layer (tránh phát tán tín hiệu quá mạnh). Với $N = 6$ (số lớp hiệu dụng trong TRM), ta có $\alpha \approx 1.86$ và $\beta \approx 0.54$.
+
+Ngoài ra, các lớp có chỉ số lẻ (odd-indexed) sử dụng khởi tạo ReZero: hệ số $\alpha$ được khởi tạo bằng $0$ thay vì $(2N)^{1/4}$. Kỹ thuật ReZero giúp mạng bắt đầu huấn luyện từ hàm đồng nhất (identity function), cho phép gradient lan truyền không bị cản trở trong giai đoạn đầu. Giá trị $\alpha$ sau đó được học dần qua quá trình huấn luyện.
+
+\subsubsection{LayerDrop (Stochastic Depth)}
+LayerDrop, được đề xuất bởi Fan et al. (2020), ngẫu nhiên bỏ qua (skip) toàn bộ một lớp Transformer trong quá trình huấn luyện. Xác suất bỏ qua tăng tuyến tính theo chỉ số lớp:
+\begin{equation} \label{eq:layerdrop}
+p_l = p_{\max} \cdot \frac{l}{L - 1}, \quad l = 0, 1, \ldots, L-1
+\end{equation}
+với $p_{\max} = 0.15$ và $L$ là tổng số lớp. Lớp đầu tiên ($l = 0$) có $p_0 = 0$ (luôn được giữ lại), lớp cuối cùng có $p_{L-1} = 0.15$ (bị bỏ qua 15\% thời gian). Khi một lớp bị bỏ qua, đầu ra được chia cho xác suất giữ lại $(1 - p_l)$ để duy trì kỳ vọng (expectation) không đổi. Trong quá trình đánh giá (inference), tất cả các lớp đều được giữ lại.
+
+LayerDrop hoạt động như một dạng chính quy hóa (regularization) mạnh, buộc mạng phải học các biểu diễn dư thừa (redundant representations) phân bổ đều qua các lớp thay vì tập trung vào một lớp cụ thể.
+
+\subsection{Khối Transformer tổng hợp (TransformerBlock)}
+\label{subsec:transformer_block}
+
+Mỗi lớp Transformer trong TRM kết hợp tất cả các thành phần trên thành một khối xử lý hoàn chỉnh. Mã giả (pseudocode) cho luồng xử lý qua một khối \texttt{TransformerBlock} được trình bày trong Thuật toán~\ref{alg:transformer_block}.
+
+\begin{algorithm}[htp]
+\caption{TransformerBlock -- Luồng xử lý qua một lớp Transformer}\label{alg:transformer_block}
+\begin{algorithmic}[1]
+\Procedure{TransformerBlock}{$\mathbf{x}, p_{\text{drop}}, \mathbf{M}_{\text{pad}}$}
+\State \textbf{Input:} $\mathbf{x} \in \mathbb{R}^{B \times T \times d}$, xác suất drop $p_{\text{drop}}$, padding mask $\mathbf{M}_{\text{pad}}$
+\State $\mathbf{r} \gets \mathbf{x}$ \Comment{Lưu kết nối tắt (residual)}
+\State $\mathbf{x} \gets \text{RMSNorm}_1(\mathbf{x})$ \Comment{Pre-Norm trước Attention}
+\State $\mathbf{x} \gets \text{CausalSelfAttention}(\mathbf{x}, \mathbf{M}_{\text{pad}}) \cdot \beta$ \Comment{Attention + DeepNorm scale}
+\State $\mathbf{x} \gets \text{Dropout}(\mathbf{x})$
+\State $\mathbf{x} \gets \mathbf{r} + \alpha \cdot \mathbf{x}$ \Comment{Residual + DeepNorm scale}
+\State $\mathbf{x} \gets \text{DropPath}(\mathbf{x}, p_{\text{drop}})$ \Comment{LayerDrop / Stochastic Depth}
+\State $\mathbf{r} \gets \mathbf{x}$ \Comment{Lưu kết nối tắt cho FFN}
+\State $\mathbf{x} \gets \text{RMSNorm}_2(\mathbf{x})$ \Comment{Pre-Norm trước FFN}
+\State $\mathbf{x} \gets \text{SwiGLU}(\mathbf{x}) \cdot \beta$ \Comment{FFN + DeepNorm scale}
+\State $\mathbf{x} \gets \text{Dropout}(\mathbf{x})$
+\State $\mathbf{x} \gets \mathbf{r} + \alpha \cdot \mathbf{x}$
+\State $\mathbf{x} \gets \text{DropPath}(\mathbf{x}, p_{\text{drop}})$
+\If{lớp hiện tại là adapter layer} \Comment{Mỗi $k=2$ lớp}
+    \State $\mathbf{x} \gets \mathbf{x} + s_{\text{adapter}} \cdot \text{MoA}(\mathbf{x})$ \Comment{$s_{\text{adapter}}$ khởi tạo $= 0$}
+\EndIf
+\State \Return $\mathbf{x}$
+\EndProcedure
+\end{algorithmic}
+\end{algorithm}
+
+Các điểm đáng chú ý trong thiết kế khối Transformer:
+\begin{itemize}
+    \item \textbf{Thứ tự Pre-Norm:} RMSNorm được áp dụng \textit{trước} cả Attention và FFN (dòng 4 và 10), theo chiến lược Pre-Norm giúp gradient ổn định hơn Post-Norm.
+    \item \textbf{Hệ số DeepNorm $\alpha$ và $\beta$:} Được tính từ Công thức~\ref{eq:deepnorm} dựa trên tổng số lớp. $\beta$ nhân vào đầu ra sub-layer (dòng 5, 11), $\alpha$ nhân vào kết nối tắt (dòng 7, 13).
+    \item \textbf{DropPath:} Áp dụng sau mỗi kết nối tắt với xác suất tăng dần theo độ sâu (dòng 8, 14).
+    \item \textbf{Adapter injection:} Module MoA được chèn vào \textit{sau} cả Attention và FFN, với hệ số vô hướng $s_{\text{adapter}}$ khởi tạo bằng $0$ để đảm bảo mạng bắt đầu huấn luyện như thể không có adapter (dòng 15--17).
+\end{itemize}
+
+\subsection{Mixture-of-Adapters (MoA)}
+\label{subsec:moa}
+
+Mixture-of-Adapters (MoA) là một cơ chế bổ trợ được thiết kế để tăng cường khả năng đa nhiệm (multi-task capacity) của mô hình khi huấn luyện đồng thời trên nhiều tác vụ tài chính có tính chất khác nhau (phân loại cảm xúc, nhận dạng thực thể, hỏi--đáp tính toán). MoA lấy cảm hứng từ kiến trúc Mixture-of-Experts (MoE) nhưng được đơn giản hóa để phù hợp với quy mô nhỏ của TRM.
+
+Mỗi module MoA bao gồm $E = 4$ chuyên gia adapter (expert adapters) và một bộ định tuyến (router). Mỗi chuyên gia có kiến trúc bottleneck:
+
+\begin{equation} \label{eq:adapter_expert}
+\text{Expert}_e(\mathbf{x}) = \mathbf{W}_e^{\uparrow} \Big( \text{SiLU}\big(\mathbf{W}_e^{\downarrow} \mathbf{x}\big) \Big), \quad e = 1, \ldots, E
+\end{equation}
+
+\noindent trong đó $\mathbf{W}_e^{\downarrow} \in \mathbb{R}^{(d/4) \times d}$ là ma trận chiếu xuống (down-projection) giảm chiều từ $d$ xuống $d/4$, và $\mathbf{W}_e^{\uparrow} \in \mathbb{R}^{d \times (d/4)}$ là ma trận chiếu lên (up-projection) trả về chiều $d$. Đặc biệt, $\mathbf{W}_e^{\uparrow}$ được khởi tạo bằng ma trận toàn không (zero initialization), đảm bảo rằng đầu ra ban đầu của mỗi chuyên gia bằng $\mathbf{0}$ và MoA không ảnh hưởng đến mạng chính khi bắt đầu huấn luyện.
+
+Bộ định tuyến tính trọng số softmax cho từng chuyên gia:
+\begin{equation}
+\mathbf{w} = \text{softmax}(\mathbf{W}_r \mathbf{x} + \mathbf{b}_r), \quad \mathbf{W}_r \in \mathbb{R}^{E \times d}
+\end{equation}
+
+Đầu ra cuối cùng là tổ hợp tuyến tính có trọng số:
+\begin{equation}
+\text{MoA}(\mathbf{x}) = \sum_{e=1}^{E} w_e \cdot \text{Expert}_e(\mathbf{x})
+\end{equation}
+
+MoA được chèn vào mỗi $k = 2$ lớp Transformer (tức là tại các lớp $0, 2, 4, \ldots$). Đầu ra MoA được nhân với hệ số vô hướng $s_{\text{adapter}}$ (khởi tạo $= 0$, học được qua huấn luyện) trước khi cộng vào kết nối tắt.
+
+\subsection{Numerical Projector và Numerical Fusion}
+\label{subsec:numerical}
+
+Hai module chuyên biệt được thiết kế để xử lý thông tin số học — một yếu tố then chốt trong miền tài chính, nơi các con số (giá trị cổ phiếu, tỷ lệ phần trăm, doanh thu) mang ý nghĩa quyết định.
+
+\textbf{NumericalProjector} nhận đầu vào là giá trị số vô hướng (scalar) hoặc vector $f$ chiều, và chiếu lên không gian $d$ chiều qua mạng hai lớp tuyến tính với cổng sigmoid:
+\begin{equation}
+\mathbf{n} = \text{MLP}(\mathbf{v}), \quad \text{NP}(\mathbf{v}) = \mathbf{n} \odot \sigma(\mathbf{W}_g \mathbf{n})
+\end{equation}
+trong đó $\text{MLP}(\cdot)$ gồm hai lớp tuyến tính với hàm kích hoạt SiLU ở giữa, và $\sigma(\mathbf{W}_g \mathbf{n})$ là cổng sigmoid tự điều chỉnh biên độ đầu ra.
+
+\textbf{NumericalFusion} kết hợp biểu diễn số học $\mathbf{n}$ từ NumericalProjector với trạng thái suy luận ẩn $\mathbf{z}$ qua cơ chế cổng có phần dư (gated residual):
+\begin{equation}
+\text{NF}(\mathbf{z}, \mathbf{n}) = \mathbf{z} + \sigma(\mathbf{W}'_g \mathbf{z}) \odot \text{MLP}([\mathbf{z}; \mathbf{n}])
+\end{equation}
+trong đó $[\mathbf{z}; \mathbf{n}]$ là phép ghép nối (concatenation) theo chiều đặc trưng. Cổng sigmoid $\sigma(\mathbf{W}'_g \mathbf{z})$ cho phép mô hình tự quyết định mức độ tích hợp thông tin số học vào trạng thái suy luận tại mỗi vị trí token.
+
+Quá trình trích xuất giá trị số từ chuỗi token được thực hiện bởi hàm \texttt{\_extract\_numerical\_values}: mỗi token được giải mã ngược (decode) thành chuỗi ký tự, sau đó kiểm tra bằng biểu thức chính quy xem có phải là giá trị số hay không. Giá trị phần trăm (\%) được chia cho 100, và tất cả các giá trị được chuẩn hóa qua hàm $\tanh(v / 1000)$ để giới hạn biên độ trong khoảng $[-1, 1]$.
+
+\subsection{Suy luận Đệ quy (Recursive Reasoning)}
+\label{subsec:recursive_reasoning}
+
+Điểm khác biệt cốt lõi và cũng là đóng góp kiến trúc quan trọng nhất của TRM so với các mô hình Transformer thông thường nằm ở cơ chế suy luận đệ quy (recursive reasoning). Thay vì truyền dữ liệu qua mạng lan truyền tiến (feed-forward) một lần duy nhất rồi đưa ra dự đoán, TRM duy trì và liên tục tinh chỉnh hai không gian trạng thái qua nhiều vòng lặp:
+
+\begin{itemize}
+    \item $\mathbf{z} \in \mathbb{R}^{B \times T \times d}$: \textbf{Trạng thái suy luận ẩn} (latent reasoning state). Vector này mã hóa quá trình ``tư duy nội tại'' của mô hình, tương tự như bộ nhớ làm việc (working memory) trong lý thuyết nhận thức. $\mathbf{z}$ được khởi tạo từ tham số học được $\mathbf{z}_0$ (kích thước $[1, 1, d]$, mở rộng thành $[B, T, d]$).
+    \item $\mathbf{y} \in \mathbb{R}^{B \times T \times d}$: \textbf{Trạng thái dự đoán} (predicted answer state). Vector này đại diện cho ``bản nháp câu trả lời'' hiện tại của mô hình. Tương tự $\mathbf{z}$, $\mathbf{y}$ được khởi tạo từ tham số $\mathbf{y}_0$.
+\end{itemize}
+
+Mỗi vòng lặp đệ quy (\textit{latent recursion}) bao gồm hai bước tuần tự, được mô tả chi tiết trong Thuật toán~\ref{alg:latent_recursion}.
+
+\begin{algorithm}[htp]
+\caption{LatentRecursion -- Một vòng lặp đệ quy ẩn}\label{alg:latent_recursion}
+\begin{algorithmic}[1]
+\Procedure{LatentRecursion}{$\mathbf{x}, \mathbf{y}, \mathbf{z}, \mathbf{n}, \mathbf{M}_{\text{pad}}$}
+\State \textbf{Input:} Nhúng đầu vào $\mathbf{x}$, trạng thái $\mathbf{y}$, $\mathbf{z}$, nhúng số $\mathbf{n}$, padding mask $\mathbf{M}_{\text{pad}}$
+\State \textbf{// Bước 1: Cập nhật trạng thái suy luận $\mathbf{z}$ qua $R$ vòng lặp ẩn}
+\For{$r \gets 1 \textbf{ to } R$} \Comment{$R = \text{n\_latent\_recursions} = 3$}
+    \State $\mathbf{c} \gets \mathbf{W}_{xyz} [\mathbf{x}; \mathbf{y}; \mathbf{z}]$ \Comment{Ghép nối + chiếu: $3d \rightarrow d$}
+    \State $\Delta\mathbf{z} \gets f_\theta(\mathbf{c}, \mathbf{M}_{\text{pad}})$ \Comment{Truyền qua mạng Transformer $f_\theta$}
+    \State $\mathbf{z} \gets \mathbf{z} + g \cdot \Delta\mathbf{z}$ \Comment{Cập nhật với gate $g = 1/\sqrt{R}$}
+    \If{$\mathbf{n} \neq \text{null}$}
+        \State $\mathbf{z} \gets \text{NumericalFusion}(\mathbf{z}, \mathbf{n})$ \Comment{Tích hợp thông tin số}
+    \EndIf
+\EndFor
+\State \textbf{// Bước 2: Cập nhật trạng thái dự đoán $\mathbf{y}$}
+\State $\mathbf{c}' \gets \mathbf{W}_{yz} [\mathbf{y}; \mathbf{z}]$ \Comment{Ghép nối + chiếu: $2d \rightarrow d$}
+\State $\mathbf{y} \gets f_\theta(\mathbf{c}', \mathbf{M}_{\text{pad}})$ \Comment{Cùng mạng $f_\theta$, chia sẻ trọng số}
+\State \Return $\mathbf{y}, \mathbf{z}$
+\EndProcedure
+\end{algorithmic}
+\end{algorithm}
+
+Các điểm then chốt trong thiết kế cơ chế đệ quy:
+
+\textbf{Chia sẻ trọng số (Weight Sharing):} Cả hai bước cập nhật $\mathbf{z}$ (dòng 7) và $\mathbf{y}$ (dòng 13) đều sử dụng \textit{cùng một} mạng Transformer $f_\theta$ (\texttt{self.net}). Điều này có nghĩa là mô hình chỉ cần lưu trữ một bộ tham số duy nhất cho toàn bộ quá trình đệ quy, qua đó giữ tổng số tham số ở mức cực nhỏ (khoảng 7 triệu). Ý tưởng ``một mạng duy nhất tốt hơn hai mạng riêng biệt'' (key insight: one network is better than two) được ghi nhận trực tiếp trong mã nguồn.
+
+\textbf{Hệ số cổng (Gate Scalar):} Hệ số $g = 1 / \sqrt{R}$ (với $R$ là số vòng lặp ẩn, mặc định $R = 3$) đóng vai trò điều tiết biên độ cập nhật $\Delta\mathbf{z}$. Giá trị $1/\sqrt{R}$ được lấy cảm hứng từ lý thuyết khởi tạo Xavier, đảm bảo rằng phương sai tổng cộng của $R$ lần cập nhật không bùng nổ.
+
+\textbf{Tích hợp số học trong vòng lặp:} NumericalFusion được gọi \textit{bên trong} vòng lặp cập nhật $\mathbf{z}$ (dòng 9--10), cho phép thông tin số học ảnh hưởng trực tiếp đến quá trình suy luận ở mỗi bước lặp, không chỉ ở bước đầu tiên.
+
+\subsection{Giám sát Sâu và Vòng lặp Huấn luyện (Deep Supervision \& Training Loop)}
+\label{subsec:deep_supervision}
+
+Quá trình huấn luyện TRM sử dụng kỹ thuật Giám sát Sâu (Deep Supervision) kết hợp với phép toán ngắt luồng đạo hàm (\texttt{detach()}) để giải quyết hai thách thức chính của mô hình đệ quy: (1) bùng nổ gradient khi lan truyền ngược qua nhiều vòng lặp, và (2) tiêu thụ bộ nhớ GPU vô hạn khi lưu đồ thị tính toán cho toàn bộ chuỗi đệ quy.
+
+Thuật toán~\ref{alg:deep_supervision} mô tả chi tiết quá trình forward pass khi huấn luyện.
+
+\begin{algorithm}[htp]
+\caption{DeepSupervision -- Forward pass huấn luyện TRM}\label{alg:deep_supervision}
+\begin{algorithmic}[1]
+\Procedure{ForwardTrain}{$\texttt{input\_ids}, \texttt{targets}, S, C$}
+\State \textbf{Input:} Chuỗi token đầu vào, nhãn mục tiêu, $S$ bước giám sát, $C$ chu kỳ cải thiện
+\State $\mathbf{x} \gets \text{TokenEmb}(\texttt{input\_ids}) + \text{PosEmb}(\texttt{positions})$
+\State $\mathbf{y} \gets \mathbf{y}_0.\text{expand}(B, T, d)$ \Comment{Khởi tạo trạng thái dự đoán}
+\State $\mathbf{z} \gets \mathbf{z}_0.\text{expand}(B, T, d)$ \Comment{Khởi tạo trạng thái suy luận}
+\State $\mathcal{L}_{\text{total}} \gets 0$
+\For{$s \gets 1 \textbf{ to } S$} \Comment{$S = \text{n\_supervision\_steps} = 3$}
+    \State \textbf{// Chạy $C-1$ chu kỳ cải thiện KHÔNG tính gradient}
+    \State Tắt \texttt{grad} (ví dụ: dùng \texttt{torch.no\_grad()})
+    \For{$c \gets 1 \textbf{ to } C - 1$} \Comment{$C = \text{n\_improvement\_cycles} = 3$}
+        \State $\mathbf{y}, \mathbf{z} \gets \text{LatentRecursion}(\mathbf{x}, \mathbf{y}, \mathbf{z})$
+    \EndFor
+    \State Bật lại \texttt{grad}
+    \State \textbf{// Chu kỳ cuối cùng CÓ tính gradient}
+    \State $\mathbf{y}, \mathbf{z} \gets \text{LatentRecursion}(\mathbf{x}, \mathbf{y}, \mathbf{z})$
+    \State $\texttt{logits} \gets \mathbf{W}_{\text{out}} \mathbf{y}$ \Comment{Chiếu lên không gian từ vựng}
+    \State \textbf{// Tính hàm mất mát cho bước giám sát $s$}
+    \State $\mathcal{L}_{\text{CE}} \gets \text{CrossEntropy}(\texttt{logits}, \texttt{targets}, \text{ignore} = -100)$
+    \State $\mathcal{L}_{\text{halt}} \gets \text{BCEWithLogits}(\text{halt\_head}(\bar{\mathbf{y}}), \text{accuracy})$
+    \State $\mathcal{L}_{\text{total}} \gets \mathcal{L}_{\text{total}} + \mathcal{L}_{\text{CE}} + 0.1 \cdot \mathcal{L}_{\text{halt}}$
+    \State $\mathbf{y} \gets \mathbf{y}.\text{detach}()$ \Comment{Ngắt đồ thị tính toán}
+    \State $\mathbf{z} \gets \mathbf{z}.\text{detach}()$ \Comment{Ngăn gradient lan truyền ngược qua các bước trước}
+\EndFor
+\State \Return $\mathcal{L}_{\text{total}} / S$
+\EndProcedure
+\end{algorithmic}
+\end{algorithm}
+
+Hàm mất mát tổng hợp tại mỗi bước giám sát bao gồm hai thành phần:
+
+\begin{equation} \label{eq:total_loss}
+\mathcal{L}^{(s)} = \mathcal{L}_{\text{CE}}^{(s)} + \lambda_{\text{halt}} \cdot \mathcal{L}_{\text{halt}}^{(s)}, \quad \mathcal{L}_{\text{total}} = \frac{1}{S} \sum_{s=1}^{S} \mathcal{L}^{(s)}
+\end{equation}
+
+trong đó:
+\begin{itemize}
+    \item $\mathcal{L}_{\text{CE}}$: Hàm mất mát entropy chéo (cross-entropy loss) tính trên phân phối từ vựng của mô hình, chỉ xét các vị trí token thuộc phần câu trả lời (answer-only). Các vị trí thuộc câu hỏi (question) được đánh dấu bằng giá trị \texttt{ignore\_index = -100} và bị loại khỏi phép tính loss.
+    \item $\mathcal{L}_{\text{halt}}$: Hàm mất mát entropy chéo nhị phân (binary cross-entropy with logits) huấn luyện tín hiệu dừng (halt signal). Target cho tín hiệu dừng là tỷ lệ token đúng (accuracy) tại bước giám sát hiện tại: nếu mô hình đã dự đoán đúng nhiều, tín hiệu dừng nên cao (gần 1), báo hiệu không cần thêm vòng đệ quy.
+    \item $\lambda_{\text{halt}} = 0.1$: Trọng số cho hàm mất mát dừng, giữ ở mức thấp để không lấn át hàm mất mát sinh ngôn ngữ chính.
+\end{itemize}
+
+Chiến lược ``chỉ giám sát chu kỳ cuối cùng'' (dòng 15--22) là chìa khóa để mô hình đệ quy khả thi về mặt bộ nhớ: chỉ $1/C$ tổng số phép tính cần lưu đồ thị tính toán (computation graph), trong khi $(C-1)/C$ còn lại chạy miễn phí bộ nhớ nhờ \texttt{torch.no\_grad()}.
+
+\subsection{Vòng lặp Huấn luyện Tổng thể (Overall Training Loop)}
+
+Thuật toán~\ref{alg:training_loop} mô tả vòng lặp huấn luyện tổng thể, bao gồm chiến lược tối ưu hóa, lịch trình tốc độ học, và cơ chế dừng sớm.
+
+\begin{algorithm}[htp]
+\caption{TrainingLoop -- Vòng lặp huấn luyện TRM}\label{alg:training_loop}
+\begin{algorithmic}[1]
+\Procedure{TrainTRM}{$\mathcal{D}_{\text{train}}, E_{\max}, \eta_0, T_w$}
+\State \textbf{Input:} Tập dữ liệu $\mathcal{D}_{\text{train}}$, số epoch tối đa $E_{\max}$, tốc độ học $\eta_0$, bước warmup $T_w$
+\State Khởi tạo mô hình TRM $\theta$ với trọng số ngẫu nhiên
+\State Khởi tạo AdamW optimizer với weight decay $= 0.01$
+\State $t \gets 0$, $\mathcal{L}_{\text{best}} \gets +\infty$, $\text{patience\_count} \gets 0$
+\For{$\text{epoch} \gets 1 \textbf{ to } E_{\max}$}
+    \For{\textbf{each} batch $\mathcal{B} \in \mathcal{D}_{\text{train}}$}
+        \State $t \gets t + 1$
+        \State $\eta_t \gets \text{CosineWithWarmup}(\eta_0, t, T_w, T_{\max})$ \Comment{Cập nhật tốc độ học}
+        \State $\mathcal{L} \gets \text{ForwardTrain}(\mathcal{B}.\text{input\_ids}, \mathcal{B}.\text{labels}, S, C)$
+        \If{$\mathcal{L}$ không phải là NaN hoặc $\pm\infty$}
+            \State $\nabla\theta \gets \text{backward}(\mathcal{L})$ \Comment{Lan truyền ngược với FP16}
+            \State $\nabla\theta \gets \text{clip\_grad\_norm}(\nabla\theta, \text{max\_norm} = 1.0)$
+            \State $\theta \gets \theta - \eta_t \cdot \text{AdamW}(\nabla\theta)$
+        \EndIf
+    \EndFor
+    \State $\bar{\mathcal{L}}_{\text{epoch}} \gets \text{trung bình loss qua tất cả batch trong epoch}$
+    \If{$\bar{\mathcal{L}}_{\text{epoch}} < \mathcal{L}_{\text{best}} - \delta$} \Comment{$\delta = 0.005$}
+        \State $\mathcal{L}_{\text{best}} \gets \bar{\mathcal{L}}_{\text{epoch}}$; lưu checkpoint tốt nhất
+        \State $\text{patience\_count} \gets 0$
+    \Else
+        \State $\text{patience\_count} \gets \text{patience\_count} + 1$
+    \EndIf
+    \If{$\bar{\mathcal{L}}_{\text{epoch}} \leq \mathcal{L}_{\text{target}}$ \textbf{or} $\text{patience\_count} \geq P$}
+        \State \textbf{break} \Comment{Dừng sớm: đạt target hoặc hết patience}
+    \EndIf
+\EndFor
+\EndProcedure
+\end{algorithmic}
+\end{algorithm}
+
+Chiến lược tối ưu hóa chi tiết bao gồm:
+\begin{itemize}
+    \item \textbf{Bộ tối ưu AdamW:} Với tốc độ học cơ sở $\eta_0 = 1.5 \times 10^{-4}$ và suy giảm trọng số (weight decay) $0.01$. AdamW tách biệt phép suy giảm trọng số khỏi phép tính moment, giúp chính quy hóa hiệu quả hơn Adam gốc.
+    \item \textbf{Lịch trình Cosine Annealing với Warmup tuyến tính:} Tốc độ học tăng tuyến tính từ $0$ đến $\eta_0$ trong $T_w = 300$ bước đầu tiên, sau đó giảm dần theo hàm cosine đến $0$ ở cuối quá trình huấn luyện. Công thức:
+    \begin{equation}
+    \eta_t = \begin{cases} \frac{t}{T_w} \eta_0 & \text{nếu } t < T_w \\ \frac{1}{2}\eta_0\big(1 + \cos(\pi \frac{t - T_w}{T_{\max} - T_w})\big) & \text{nếu } t \geq T_w \end{cases}
+    \end{equation}
+    \item \textbf{Cắt gradient (Gradient Clipping):} Norm L2 của toàn bộ gradient được giới hạn ở $1.0$ trước mỗi bước cập nhật, ngăn chặn bùng nổ gradient do tính đệ quy.
+    \item \textbf{Tốc độ học theo độ sâu (Depth-Scaled Learning Rate):} Phương pháp \texttt{get\_depth\_scaled\_optimizer\_groups} tạo các nhóm tham số với tốc độ học khác nhau: các lớp gần đầu ra sử dụng $\eta_0$, các lớp sâu hơn sử dụng $\eta_0 \cdot 0.85^{L - l}$ với $l$ là chỉ số lớp. Riêng các tham số adapter, embedding, và đầu ra luôn dùng $\eta_0$ (không giảm).
+    \item \textbf{Huấn luyện Mixed Precision FP16:} Thông qua HuggingFace Accelerate, các phép tính forward và backward được thực hiện ở độ chính xác nửa (half-precision), giảm bộ nhớ GPU sử dụng và tăng tốc tính toán trên các GPU hỗ trợ Tensor Core.
+    \item \textbf{Gradient Checkpointing:} Được bật (\texttt{use\_checkpoint = true}) để tiết kiệm thêm bộ nhớ: thay vì lưu tất cả activation trung gian cho backward pass, chỉ lưu tại các điểm kiểm tra (checkpoint) và tính lại khi cần.
+    \item \textbf{Dừng sớm (Early Stopping):} Huấn luyện dừng khi một trong hai điều kiện thỏa mãn: (a) loss trung bình epoch đạt ngưỡng mục tiêu $\mathcal{L}_{\text{target}} = 3.0$, hoặc (b) không có cải thiện (improvement $< \delta = 0.005$) trong $P = 3$ epoch liên tiếp.
+\end{itemize}
+
+
+%     \section{Câu hỏi nghiên cứu, giả thuyết khoa học}
+% \label{sec:research_questions}
+
+% Dựa trên phân tích lý thuyết và thực trạng tại Chương~\ref{Chapter1}, đề tài đặt ra ba câu hỏi nghiên cứu chính:
+
+% \textbf{Câu hỏi 1 (RQ1):} Liệu việc chuyển hóa văn bản tài chính thô thành các bài tập đọc hiểu có cấu trúc (Reading Comprehension) theo phương pháp AdaptLLM có giúp mô hình nắm bắt kiến thức chuyên ngành hiệu quả hơn so với phương pháp Tiền huấn luyện Thích ứng Miền (Domain-Adaptive Pretraining -- DAPT) truyền thống, đồng thời bảo toàn được năng lực tuân thủ mệnh lệnh (instruction-following) hay không?
+
+% \textbf{Câu hỏi 2 (RQ2):} Liệu một mô hình Suy luận Đệ quy Nhỏ gọn (Tiny Recursive Model -- TRM) với quy mô chỉ khoảng 7 triệu tham số có thể đạt được hiệu năng cạnh tranh trên các tác vụ tài chính đa dạng khi so sánh với các Mô hình Ngôn ngữ Lớn (Large Language Models -- LLMs) có quy mô hàng tỷ tham số hay không?
+
+% \textbf{Câu hỏi 3 (RQ3):} Các thành phần kiến trúc bổ sung như Mixture-of-Adapters (MoA), Numerical Projector, và cơ chế Giám sát Sâu (Deep Supervision) đóng góp như thế nào vào hiệu năng tổng thể trên từng loại tác vụ (phân loại đa lựa chọn so với sinh văn bản tự do)?
+
+% \textbf{Giả thuyết khoa học:} Đề tài đặt ra giả thuyết rằng sự kết hợp giữa (i) kỹ nghệ dữ liệu qua đọc hiểu — giúp cung cấp bối cảnh có cấu trúc và bảo toàn năng lực tương tác, và (ii) kiến trúc suy luận đệ quy — cho phép chia nhỏ bài toán phức tạp thành chuỗi các bước suy luận đơn giản, sẽ mang lại hiệu năng vượt trội so với việc chỉ sử dụng riêng lẻ một trong hai phương pháp. Đặc biệt, cơ chế đệ quy với Giám sát Sâu cho phép mô hình siêu nhỏ thực hiện suy luận đa bước tương đương với việc tăng độ sâu mạng mà không tăng số tham số, qua đó giải quyết bài toán chi phí tài nguyên.
+
+
+\section{Phương pháp/Thủ tục thực hiện nghiên cứu}
+\label{sec:methodology}
+
+Luồng xử lý tổng thể của đề tài bao gồm ba giai đoạn chính, được thiết kế dưới dạng một pipeline end-to-end từ dữ liệu thô đến kết quả đánh giá cuối cùng.
+
+\subsection{Giai đoạn 1: Chuyển đổi Văn bản Thô thành Dữ liệu Đọc hiểu}
+\label{subsec:phase1}
+
+Giai đoạn này được cài đặt trong tập tin \texttt{raw2read.py} và thư mục \texttt{utils/read/}. Quy trình chuyển đổi nhận đầu vào là các tập văn bản tài chính thô (raw financial corpora) và xuất ra các bài tập đọc hiểu (Reading Comprehension) có cấu trúc hỏi--đáp. Thuật toán~\ref{alg:raw2read} mô tả quy trình chuyển đổi cho mỗi văn bản.
+
+\begin{algorithm}[htp]
+\caption{Raw2ReadComprehension -- Chuyển đổi văn bản thô}\label{alg:raw2read}
+\begin{algorithmic}[1]
+\Procedure{ConvertToRC}{$\text{raw\_text}, \text{domain}$}
+\State $\text{title} \gets$ dòng đầu tiên của $\text{raw\_text}$
+\State $\text{content} \gets$ phần còn lại (bỏ title)
+\State $\text{content} \gets \text{truncate}(\text{content}, \text{max\_len} - 200)$
+\State $\text{sentences} \gets \text{pySBD.segment}(\text{content})$ \Comment{Phân đoạn câu}
+\State \textbf{// Khai phá 6 loại tác vụ nhận thức bằng Regex + Verbalizers}
+\For{\textbf{each} $\text{type} \in \{\text{NLI}, \text{CommonReason}, \text{Paraphrase}, \ldots\}$}
+    \State $\text{tasks}[\text{type}] \gets \text{type\_cls.mine}(\text{content}, \text{domain}, \text{title}, \text{sentences})$
+\EndFor
+\State \textbf{// Định dạng thành Reading Comprehension}
+\State $\text{rc\_text} \gets \text{format\_recomprehension}(\text{tasks})$
+\State \Return $\text{rc\_text}$
+\EndProcedure
+\end{algorithmic}
+\end{algorithm}
+
+Cụ thể, hệ thống thực hiện các bước sau:
+
+\begin{enumerate}
+    \item \textbf{Phân đoạn văn bản:} Mỗi văn bản thô được phân tách thành tiêu đề (title — dòng đầu tiên) và nội dung (content — phần còn lại). Nội dung được cắt ngắn (truncate) xuống \texttt{max\_seq\_len - 200} token để chừa khoảng trống cho phần câu hỏi. Sau đó, nội dung được chia nhỏ thành các câu riêng lẻ bằng thư viện \texttt{pySBD} (Python Sentence Boundary Disambiguation).
+    
+    \item \textbf{Khai phá tác vụ nhận thức:} Hệ thống sử dụng các biểu thức chính quy (Regular Expressions -- Regex) kết hợp với các từ khóa chỉ báo (verbalizers) và mô hình phân tách từ vựng miền (domain SentencePiece model) để tự động khai thác sáu loại hình tác vụ từ nội dung văn bản gốc: Suy luận Ngôn ngữ Tự nhiên (Natural Language Inference -- NLI), Suy luận Nhân--quả (Common Reasoning), Phát hiện Câu Diễn giải (Paraphrase Detection), Sinh câu từ Từ vựng Chuyên ngành (Word-to-Text Generation), Tóm tắt Văn bản (Summarization), và Hoàn thành Văn bản (Text Completion). Mỗi loại tác vụ có một lớp (class) riêng trong \texttt{type\_map} với phương thức \texttt{mine()} chuyên biệt.
+    
+    \item \textbf{Định dạng đọc hiểu:} Các tác vụ được khai phá được định dạng thành chuỗi đọc hiểu (reading comprehension text) bởi phương thức \texttt{format\_recomprehension}, trong đó phần ngữ cảnh (context) là đoạn văn bản gốc, câu hỏi (question) được tạo tự động theo loại tác vụ, và câu trả lời (answer) được trích xuất trực tiếp từ nội dung.
+    
+    \item \textbf{Xử lý song song:} Toàn bộ quá trình được thực hiện song song trên nhiều tiến trình (processes) thông qua \texttt{process\_map} với kích thước chunk 8192 nhằm tối ưu hóa tốc độ xử lý trên tập dữ liệu lớn.
+\end{enumerate}
+
+\subsection{Giai đoạn 2: Huấn luyện Tinh chỉnh có Giám sát (Supervised Fine-Tuning)}
+\label{subsec:phase2}
+
+Giai đoạn huấn luyện được quản lý bởi tập tin \texttt{train.py} với cấu hình Hydra tại \texttt{configs/train.yaml}. Toàn bộ kiến trúc mô hình TRM đã được trình bày chi tiết tại Mục~\ref{subsec:transformer_block}--\ref{subsec:deep_supervision}. Phần này tập trung vào cách dữ liệu được chuẩn bị cho quá trình huấn luyện.
+
+\subsubsection{Chuẩn bị dữ liệu huấn luyện}
+Lớp \texttt{TrainDatasetReader} (trong \texttt{src/dataset\_readers/train\_dsr.py}) chịu trách nhiệm chuyển đổi dữ liệu thô từ bộ ngữ liệu \texttt{AdaptLLM/finance-tasks} thành các chuỗi huấn luyện phù hợp cho mô hình ngôn ngữ nhân quả (causal language model). Hai chiến lược xây dựng mẫu huấn luyện được triển khai:
+
+\begin{itemize}
+    \item \textbf{Mẫu sinh văn bản (Completion Instance):} Áp dụng cho các tác vụ có \texttt{class\_num = 1} (NER, ConvFinQA). Chuỗi huấn luyện bao gồm phần câu hỏi nối tiếp với phần câu trả lời, kết thúc bằng token EOS. Mặt nạ mất mát (loss mask) chỉ kích hoạt trên các token của phần câu trả lời (các token câu hỏi được gán \texttt{ignore\_index = -100}), đảm bảo mô hình chỉ học sinh ra câu trả lời mà không bị ảnh hưởng bởi phần ngữ cảnh.
+    
+    \item \textbf{Mẫu lựa chọn (Choice Instance):} Áp dụng cho các tác vụ có \texttt{class\_num > 1} (FPB, FiQA\_SA, Headline). Chuỗi huấn luyện bao gồm phần câu hỏi nối tiếp với phương án đúng (correct answer). Mặt nạ mất mát tương tự chỉ áp dụng trên phần câu trả lời đúng.
+\end{itemize}
+
+Tất cả năm tác vụ tài chính (NER, FPB, FiQA\_SA, Headline, ConvFinQA) được huấn luyện đồng thời bằng cách ghép nối các tập dữ liệu riêng lẻ thành một tập thống nhất qua \texttt{ConcatDataset} của PyTorch. Cấu hình huấn luyện sử dụng chuỗi tác vụ \texttt{NER+FPB+FiQA\_SA+Headline+ConvFinQA}. Tokenizer sử dụng là GPT-2 với kích thước từ vựng $V = 50{,}000$ token.
+
+\subsubsection{Bảng tóm tắt siêu tham số}
+
+Bảng~\ref{tab:hyperparams} tóm tắt toàn bộ các siêu tham số quan trọng được sử dụng trong quá trình huấn luyện.
+
+\begin{table}[ht]
+\caption{Tóm tắt siêu tham số huấn luyện TRM}
+\label{tab:hyperparams}
+\begin{center}
+\begin{tabular}{ |l|l|p{6cm}| }
+ \hline
+ \textbf{Siêu tham số} & \textbf{Giá trị} & \textbf{Mô tả} \\
+ \hline
+ $d$ (dim) & 384 & Chiều ẩn của mô hình \\
+ $n_h$ (n\_heads) & 6 & Số head Attention \\
+ $n_L$ (n\_layers) & 3 & Số lớp cơ sở ($N_{\text{eff}} = 6$) \\
+ $R$ (n\_latent\_recursions) & 3 & Số vòng lặp ẩn mỗi chu kỳ \\
+ $C$ (n\_improvement\_cycles) & 3 & Số chu kỳ cải thiện \\
+ $S$ (n\_supervision\_steps) & 3 & Số bước giám sát sâu \\
+ $V$ (vocab\_size) & 50,000 & Kích thước từ vựng (GPT-2) \\
+ max\_length & 1024 & Chiều dài chuỗi tối đa (huấn luyện) \\
+ batch\_size & 4 & Kích thước batch \\
+ $\eta_0$ (learning\_rate) & $1.5 \times 10^{-4}$ & Tốc độ học cơ sở \\
+ weight\_decay & 0.01 & Suy giảm trọng số AdamW \\
+ grad\_clip & 1.0 & Ngưỡng cắt gradient \\
+ warmup\_steps & 300 & Số bước warmup tuyến tính \\
+ dropout & 0.1 & Tỷ lệ dropout \\
+ mixed\_precision & fp16 & Độ chính xác hỗn hợp \\
+ \hline
+\end{tabular}
+\end{center}
+\end{table}
+
+\subsection{Giai đoạn 3: Đánh giá Đa tác vụ (Multi-Task Evaluation)}
+\label{subsec:phase3}
+
+Pipeline đánh giá được cài đặt trong \texttt{inference.py} với cấu hình tại \texttt{configs/inference.yaml}. Lớp \texttt{Inferencer} quản lý toàn bộ quá trình đánh giá và hỗ trợ hai cơ chế, được tóm tắt trong Thuật toán~\ref{alg:inference}.
+
+\begin{algorithm}[htp]
+\caption{MultiTaskEvaluation -- Quy trình đánh giá đa tác vụ}\label{alg:inference}
+\begin{algorithmic}[1]
+\Procedure{Evaluate}{$\text{model}, \text{task}, \text{data}$}
+\If{$\text{task.class\_num} > 1$} \Comment{FPB, FiQA\_SA, Headline}
+    \State \textbf{// Cơ chế 1: Đánh giá lựa chọn (Choice Evaluation)}
+    \For{\textbf{each} mẫu $(q, \{a_1, \ldots, a_K\}) \in \text{data}$}
+        \For{$k \gets 1 \textbf{ to } K$}
+            \State $\text{logits}_k \gets \text{model}(q + a_k)$ \Comment{Nối câu hỏi + phương án $k$}
+            \State $\ell_k \gets -\frac{1}{|a_k|}\sum_{t \in a_k} \log p(t | q, a_k^{<t})$ \Comment{Trung bình log-prob}
+        \EndFor
+        \State $\text{pred} \gets \arg\min_k \ell_k$ \Comment{Chọn phương án có loss thấp nhất}
+    \EndFor
+\Else \Comment{NER, ConvFinQA}
+    \State \textbf{// Cơ chế 2: Đánh giá sinh văn bản (Completion Evaluation)}
+    \For{\textbf{each} mẫu $q \in \text{data}$}
+        \State $\text{pred} \gets \text{model.generate}(q, \text{greedy}, \text{TaskAwareStop})$
+    \EndFor
+\EndIf
+\State Tính độ đo (metrics) cho từng tác vụ
+\EndProcedure
+\end{algorithmic}
+\end{algorithm}
+
+\textbf{Cơ chế 1 -- Đánh giá lựa chọn (Choice Evaluation):} Áp dụng cho FPB (\texttt{class\_num = 3}), FiQA\_SA (\texttt{class\_num = 3}), và Headline (\texttt{class\_num = 2}). Với mỗi mẫu đánh giá, tất cả các phương án câu trả lời được nối vào sau câu hỏi và truyền qua mô hình. Hệ thống tính log-xác suất trung bình (average log-probability) trên các token câu trả lời cho từng phương án thông qua hàm \texttt{log\_softmax}, sau đó chọn phương án có tổng log-probability cao nhất (tức negative log-likelihood thấp nhất) làm dự đoán.
+
+\textbf{Cơ chế 2 -- Đánh giá sinh văn bản (Completion Evaluation):} Áp dụng cho NER (\texttt{class\_num = 1}) và ConvFinQA (\texttt{class\_num = 1}). Hệ thống sử dụng phương pháp sinh tự hồi quy (autoregressive generation) với giải mã tham lam (greedy decoding, \texttt{do\_sample = False}) và bộ lọc top-$k$ ($k = 40$). Tiêu chí dừng chuyên biệt theo tác vụ (\texttt{TaskAwareStopCriteria}) được thiết kế riêng cho từng tác vụ:
+\begin{itemize}
+    \item Đối với NER: chỉ dừng khi ký tự xuống dòng (\texttt{$\backslash$n}) xuất hiện \textit{ở cuối} đầu ra VÀ mô hình đã sinh tối thiểu 5 token. Điều này tránh dừng sớm trước khi liệt kê hết danh sách thực thể.
+    \item Đối với các tác vụ khác (ConvFinQA): dừng ngay khi chuỗi dừng (\texttt{$\backslash$n}) xuất hiện ở bất kỳ vị trí nào trong đầu ra.
+\end{itemize}
+
+Trong quá trình sinh, mô hình sử dụng cơ chế thoát sớm thích ứng (Adaptive Computation Time -- ACT) dựa trên tín hiệu \texttt{halt\_head}: nếu tất cả các mẫu trong batch có tín hiệu dừng (sigmoid output) vượt ngưỡng $0.9$, vòng đệ quy sẽ kết thúc sớm mà không cần chạy hết $C$ chu kỳ cải thiện, tiết kiệm thời gian suy luận.
+
+
+\subsection{Chi tiết Định dạng Dữ liệu Đầu vào và Đầu ra (Input/Output Examples)}
+\label{subsec:io_examples}
+Để làm rõ hơn về quy trình xử lý dữ liệu thực tế, phần này cung cấp các ví dụ cụ thể về định dạng (format) đầu vào và đầu ra của mô hình đối với dữ liệu chuyển đổi thô và $5$ tập dữ liệu đánh giá (datasets evaluation).
+\subsubsection{1. Chuyển đổi Văn bản Thô (Raw Text to Reading Comprehension)}
+Khi huấn luyện trên dữ liệu tài chính chưa gán nhãn, hệ thống sử dụng module \texttt{raw2read} để chuyển đổi đoạn văn bản thô thành định dạng Đọc hiểu. 
+\begin{itemize}
+    \item \textbf{Input (Raw Text):} \textit{"Apple reported a revenue of \$89.6 billion for Q2 2021, driven by strong iPhone sales."}
+    \item \textbf{Output (Reading Comprehension):} 
+    \begin{itemize}
+        \item \textbf{Context:} \textit{"Apple reported a revenue of \$89.6 billion for Q2 2021, driven by strong iPhone sales."}
+        \item \textbf{Question:} \textit{"What drove the revenue growth for Apple in Q2 2021?"} (Sinh tự động)
+        \item \textbf{Answer:} \textit{"strong iPhone sales"}
+    \end{itemize}
+\end{itemize}
+\subsubsection{2. Các Tác vụ Phân loại (FPB, FiQA\_SA, Headline)}
+Đây là các tác vụ trắc nghiệm (Choice Evaluation) nhằm xác định sắc thái hoặc phân loại tin tức. Mô hình nhận vào câu hỏi cộng với từng phương án để tính loss, và chọn phương án có loss thấp nhất.
+\begin{itemize}
+    \item \textbf{Ví dụ FPB (Phân loại sắc thái câu - Sentiment Analysis):}
+    \begin{itemize}
+        \item \textbf{Input:} \textit{"Context: Operating profit fell to EUR 31.1 mn from EUR 37.1 mn in 2008. Question: What is the sentiment of the context? Choices: negative, neutral, positive."}
+        \item \textbf{Output (Dự đoán):} \textit{"negative"}
+    \end{itemize}
+    \item \textbf{Ví dụ Headline (Phân loại tin tức sự kiện):}
+    \begin{itemize}
+        \item \textbf{Input:} \textit{"Context: Gold prices hit a record high today. Question: Does this context describe a price increase? Choices: yes, no."}
+        \item \textbf{Output:} \textit{"yes"}
+    \end{itemize}
+\end{itemize}
+\subsubsection{3. Tác vụ Trích xuất Thực thể (NER)}
+Đối với Nhận dạng Thực thể Có tên (Named Entity Recognition), mô hình được yêu cầu sinh (generate) danh sách các thực thể liên quan đến tài chính.
+\begin{itemize}
+    \item \textbf{Input:} \textit{"Context: The SEC fined Tesla and Elon Musk \$20 million each. Question: Extract all the organization entities from the context."}
+    \item \textbf{Output (Sinh tự hồi quy):} \textit{"SEC, Tesla"} (Loại bỏ Elon Musk vì là tên người, không phải tổ chức).
+\end{itemize}
+\subsubsection{4. Tác vụ Hỏi-Đáp Tính toán (ConvFinQA) - Xử lý Bảng biểu và Phép tính}
+Đối với ConvFinQA, văn bản đầu vào thường chứa các báo cáo tài chính phức tạp bao gồm cả chữ và \textbf{bảng biểu (tables)}. Đây là tác vụ khó nhất trong hệ thống.
+\begin{itemize}
+    \item \textbf{Cách xử lý Bảng biểu (Tables) ở Input:} Bảng không thể đưa trực tiếp vào mô hình ngôn ngữ ở dạng lưới 2D (cột/dòng). Thay vào đó, toàn bộ bảng được hệ thống \textbf{làm phẳng (flattened)} thành một chuỗi văn bản tuyến tính (linearized text). Mỗi hàng của bảng được nối với nhau, tên cột được gắn trực tiếp với giá trị tương ứng để giữ lại ngữ cảnh số liệu.
+    \begin{itemize}
+        \item \textit{Bảng gốc:} \\
+        | Year | Revenue | \\
+        | 2018 | 100 | \\
+        | 2019 | 150 |
+        \item \textit{Chuỗi văn bản (Flattened Input):} \textit{"Year: 2018, Revenue: 100; Year: 2019, Revenue: 150."}
+    \end{itemize}
+    \item \textbf{Cách xử lý Phép tính ở Output:} Khi được hỏi về số liệu, mô hình không chỉ phải trả về con số cuối cùng (ví dụ: 250), mà hệ thống bắt buộc mô hình phải sinh ra \textbf{phương trình toán học (math formula)} dẫn đến kết quả đó.
+    \begin{itemize}
+        \item \textbf{Input hoàn chỉnh:} \textit{"Context: [Báo cáo tài chính đã được làm phẳng như trên]. Question: What is the total revenue for 2018 and 2019 combined?"}
+        \item \textbf{Output (Mô hình sinh ra):} \textit{"100 + 150 = 250"}
+    \end{itemize}
+\end{itemize}
+Việc bắt buộc sinh ra phương trình một cách tường minh kết hợp với module \textbf{Numerical Projector} giúp TRM tận dụng trạng thái \textit{suy luận đệ quy ẩn (latent reasoning)} để thực hiện tính toán từng bước một cách chuẩn xác, thay vì chỉ học vẹt các con số.
+
+
+\section{Đối tượng nghiên cứu}
+\label{sec:research_objects}
+
+Đối tượng nghiên cứu chính của đề tài bao gồm hai thành phần song hành:
+
+\textbf{Đối tượng 1 -- Kiến trúc mô hình:} Mô hình Suy luận Đệ quy Nhỏ gọn TinyRecursiveModel, một kiến trúc mạng nơ-ron sâu dựa trên nền tảng Transformer được thiết kế chuyên biệt cho bài toán suy luận đệ quy trong xử lý ngôn ngữ tự nhiên. Mô hình có tổng cộng khoảng 7 triệu tham số với cấu hình: chiều ẩn $d = 384$, số head $n_h = 6$, số lớp Transformer hiệu dụng $N_{\text{eff}} = 6$, số vòng lặp ẩn $R = 3$, số chu kỳ cải thiện $C = 3$.
+
+\textbf{Đối tượng 2 -- Pipeline xử lý dữ liệu:} Hệ thống chuyển đổi và huấn luyện end-to-end, bao gồm module chuyển đổi văn bản thô thành đọc hiểu (\texttt{raw2read.py}), module huấn luyện tinh chỉnh có giám sát đa tác vụ (\texttt{train.py}), và module đánh giá tự động (\texttt{inference.py}). Toàn bộ pipeline được thiết kế để hoạt động trên năm bộ ngữ liệu tài chính chuẩn từ bộ dữ liệu \texttt{AdaptLLM/finance-tasks}.
+
+
+\section{Môi trường}
+\label{sec:environment}
+
+Toàn bộ thực nghiệm được thực hiện trên nền tảng đám mây Kaggle Notebooks với cấu hình phần cứng và phần mềm như sau:
+
+\subsection{Phần cứng}
+\begin{itemize}
+    \item \textbf{GPU:} NVIDIA Tesla T4 (16 GB VRAM, kiến trúc Turing, hỗ trợ Tensor Core FP16) hoặc NVIDIA Tesla P100 (16 GB VRAM, kiến trúc Pascal), tùy thuộc vào phiên bản máy ảo được cấp phát bởi Kaggle.
+    \item \textbf{RAM hệ thống:} 13 GB.
+    \item \textbf{CPU:} Intel Xeon (2 vCPU).
+    \item \textbf{Dung lượng lưu trữ:} 73 GB (Kaggle working directory).
+\end{itemize}
+
+\subsection{Phần mềm và thư viện}
+\begin{itemize}
+    \item \textbf{Ngôn ngữ lập trình:} Python 3.10+.
+    \item \textbf{Framework học sâu:} PyTorch 2.x với hỗ trợ CUDA, bao gồm \texttt{torch.nn}, \texttt{torch.nn.functional}, và \texttt{torch.utils.checkpoint} cho gradient checkpointing.
+    \item \textbf{Thư viện NLP:} HuggingFace Transformers (cung cấp tokenizer GPT-2, \texttt{AutoTokenizer}, \texttt{StoppingCriteria}), HuggingFace Datasets (tải bộ dữ liệu \texttt{AdaptLLM/finance-tasks} qua \texttt{load\_dataset}).
+    \item \textbf{Huấn luyện phân tán:} HuggingFace Accelerate (hỗ trợ mixed precision FP16, gradient accumulation, và phân phối dữ liệu qua nhiều GPU).
+    \item \textbf{Quản lý cấu hình:} Hydra (Facebook Research) cho quản lý cấu hình thực nghiệm dạng YAML, hỗ trợ ghi đè tham số từ dòng lệnh.
+    \item \textbf{Thư viện đánh giá:} scikit-learn (\texttt{f1\_score} cho weighted F1, micro F1), \texttt{nereval} (đánh giá NER ở cấp thực thể), \texttt{absl-py} (logging).
+    \item \textbf{Tiền xử lý dữ liệu:} \texttt{pySBD} (phân đoạn câu), \texttt{SentencePiece} (phân tách từ vựng cho module chuyển đổi đọc hiểu).
+    \item \textbf{Tiện ích:} \texttt{tqdm} (thanh tiến trình), \texttt{more-itertools} (phân chia dữ liệu cho đánh giá phân tán), \texttt{OmegaConf} (xử lý cấu hình YAML).
+\end{itemize}
+
+
+\section{Mô tả dữ liệu, quá trình thu thập dữ liệu}
+\label{sec:data}
+
+Đề tài sử dụng bộ dữ liệu \texttt{AdaptLLM/finance-tasks} được công bố công khai trên nền tảng HuggingFace Hub, bao gồm năm bộ ngữ liệu (corpora) tiêu chuẩn trong lĩnh vực phân tích tài chính. Các bộ dữ liệu này được thiết kế và sử dụng trong công trình nghiên cứu \textit{``Adapting Large Language Models to Domains via Reading Comprehension''} (Cheng et al., 2024) nhằm đánh giá toàn diện năng lực của các mô hình ngôn ngữ trên các tác vụ tài chính đa dạng.
+
+\subsection{Mô tả chi tiết từng bộ ngữ liệu}
+
+\begin{enumerate}
+    \item \textbf{NER (Named Entity Recognition -- Nhận dạng Thực thể Tài chính):} Tác vụ sinh văn bản tự do (\texttt{class\_num = 1}). Mỗi mẫu đầu vào là một đoạn văn bản tài chính, đầu ra là danh sách các thực thể có tên (named entities) được nhận dạng dưới dạng ``\textit{Tên thực thể (Loại thực thể)}'', phân tách bằng dấu phẩy. Loại thực thể bao gồm: person, organization, location, v.v. Độ đo đánh giá: F1 ở cấp thực thể (entity-level F1) sử dụng thư viện \texttt{nereval}.
+    
+    \item \textbf{FPB (Financial Phrase Bank -- Phân tích Cảm xúc Ngữ cảnh Tài chính):} Tác vụ phân loại 3 lớp (\texttt{class\_num = 3}): positive, negative, neutral. Mỗi mẫu là một câu được trích xuất từ báo cáo tài chính và tin tức kinh tế, được gán nhãn cảm xúc bởi nhiều chuyên gia tài chính. Độ đo đánh giá: F1 có trọng số (weighted F1-score).
+    
+    \item \textbf{FiQA\_SA (Financial Question Answering Sentiment Analysis -- Phân tích Cảm xúc Câu hỏi Tài chính):} Tác vụ phân loại 3 lớp (\texttt{class\_num = 3}): positive, negative, neutral. Dữ liệu bao gồm các câu hỏi và bình luận từ các diễn đàn tài chính (financial microblogs), đòi hỏi mô hình phải hiểu ngữ cảnh hội thoại để xác định cảm xúc. Độ đo đánh giá: F1 có trọng số (weighted F1-score).
+    
+    \item \textbf{Headline (Phân loại Tiêu đề Tin tức Tài chính):} Tác vụ phân loại nhị phân đa lớp (\texttt{class\_num = 2}) trên 9 loại tiêu đề khác nhau. Mỗi mẫu là một tiêu đề tin tức tài chính, cần được phân loại theo nhiều tiêu chí (ví dụ: liên quan đến giá cổ phiếu, đề cập công ty cụ thể, v.v.). Độ đo đánh giá: trung bình F1 có trọng số qua 9 lớp (average weighted F1 across 9 classes).
+    
+    \item \textbf{ConvFinQA (Conversational Financial Question Answering -- Trả lời Câu hỏi Tài chính Hội thoại):} Tác vụ sinh văn bản tự do (\texttt{class\_num = 1}). Đây là tác vụ khó nhất, đòi hỏi mô hình phải đọc hiểu bảng số liệu tài chính, theo dõi ngữ cảnh hội thoại đa lượt (multi-turn conversation), và thực hiện các phép tính toán số học chính xác (cộng, trừ, nhân, chia, tính phần trăm). Độ đo đánh giá: tỷ lệ khớp chính xác (exact match) giữa kết quả tính toán dự đoán và đáp án, với dung sai $10^{-2}$.
+\end{enumerate}
+
+\subsection{Quá trình thu thập và tiền xử lý}
+Toàn bộ năm bộ ngữ liệu được tải trực tiếp từ HuggingFace Hub thông qua thư viện \texttt{datasets}. Mỗi bộ ngữ liệu được tải bằng lệnh \texttt{load\_dataset(`AdaptLLM/finance-tasks', <config\_name>)} với \texttt{config\_name} tương ứng là \texttt{`NER'}, \texttt{`FPB'}, \texttt{`FiQA\_SA'}, \texttt{`Headline'}, hoặc \texttt{`ConvFinQA'}. Dữ liệu được chia thành hai tập: tập huấn luyện (train split) dùng cho Giai đoạn 2 (SFT), và tập kiểm tra (test split) dùng cho Giai đoạn 3 (Evaluation).
+
+Quá trình token hóa (tokenization) sử dụng tokenizer GPT-2 với các thiết lập:
+\begin{itemize}
+    \item Chiều dài chuỗi tối đa: 1024 token cho huấn luyện, 2048 token cho đánh giá.
+    \item Cắt ngắn (truncation) từ bên trái (\texttt{truncation\_side = `left'}) để ưu tiên giữ lại phần cuối của đầu vào (thường chứa câu hỏi và ngữ cảnh quan trọng nhất).
+    \item Đệm (padding): \texttt{pad\_token\_id} được gán bằng \texttt{eos\_token\_id} do tokenizer GPT-2 không có token đệm mặc định. Đối với tác vụ sinh văn bản, đệm được thực hiện từ bên trái (\texttt{padding\_side = `left'}).
+\end{itemize}
+
+
+\section{Độ đo để đánh giá}
+\label{sec:metrics}
+
+Hệ thống đánh giá sử dụng các độ đo (metrics) chuyên biệt cho từng tác vụ, được cài đặt trong module \texttt{src/utils/metric.py}. Bảng~\ref{tab:metrics} tóm tắt các độ đo được sử dụng.
+
+\begin{table}[ht]
+\caption{Tóm tắt các độ đo đánh giá cho từng tác vụ tài chính}
+\label{tab:metrics}
+\begin{center}
+\begin{tabular}{ |l|l|l|p{5cm}| }
+ \hline
+ \textbf{Tác vụ} & \textbf{Loại} & \textbf{Độ đo} & \textbf{Mô tả} \\
+ \hline
+ NER & Sinh văn bản & Entity-level F1 & F1-score ở cấp thực thể, đánh giá khớp cả tên và loại thực thể \\
+ \hline
+ FPB & Phân loại (3 lớp) & Weighted F1 & F1-score trung bình có trọng số theo số lượng mẫu mỗi lớp \\
+ \hline
+ FiQA\_SA & Phân loại (3 lớp) & Weighted F1 & F1-score trung bình có trọng số \\
+ \hline
+ Headline & Phân loại (2 lớp $\times$ 9) & Avg Weighted F1 & Trung bình F1 có trọng số qua 9 lớp tiêu đề \\
+ \hline
+ ConvFinQA & Sinh văn bản & Exact Match & Khớp chính xác kết quả số học (dung sai $10^{-2}$) \\
+ \hline
+\end{tabular}
+\end{center}
+\end{table}
+
+Các chi tiết kỹ thuật về cách tính toán từng độ đo:
+
+\begin{itemize}
+    \item \textbf{Entity-level F1 (NER):} Đầu ra sinh văn bản của mô hình được phân tách thành danh sách các thực thể bằng biểu thức chính quy trong hàm \texttt{parse\_ner}. Biểu thức chính quy có dạng \texttt{`([{\textbackslash}w][{\textbackslash}w{\textbackslash}s{\textbackslash}-{\textbackslash}.{\textbackslash}']*?){\textbackslash}s*({\textbackslash}([{\textasciicircum})}]+{\textbackslash}))'}, hỗ trợ nhận dạng cả thực thể đa từ (multi-word entities) như ``Goldman Sachs (organization)''. Kết quả được so sánh với nhãn chuẩn (ground truth) bằng thư viện \texttt{nereval} để tính F1 ở cấp thực thể (entity-level). Nếu mô hình không sinh ra thực thể hợp lệ nào, hệ thống kích hoạt pipeline NER dự phòng (fallback) từ HuggingFace Transformers để trích xuất thực thể từ văn bản đầu vào gốc.
+    
+    \item \textbf{Weighted F1 (FPB, FiQA\_SA):} Sử dụng hàm \texttt{f1\_score} từ thư viện scikit-learn với tham số \texttt{average=`weighted'}, tính F1 riêng cho mỗi lớp rồi lấy trung bình có trọng số theo tỷ lệ mẫu trong mỗi lớp. Phương pháp này xử lý tốt vấn đề mất cân bằng lớp (class imbalance).
+    
+    \item \textbf{Average Weighted F1 (Headline):} Dữ liệu được nhóm theo 9 loại tiêu đề (\texttt{class\_id} từ 0 đến 8). F1 có trọng số được tính riêng cho mỗi loại, sau đó lấy trung bình cộng qua 9 loại: $\text{score} = \frac{1}{9}\sum_{c=0}^{8} \text{F1}_c^{\text{weighted}}$.
+    
+    \item \textbf{Exact Match (ConvFinQA):} Đầu ra sinh văn bản được trích xuất giá trị số bằng hàm \texttt{normalized\_num}, sử dụng biểu thức chính quy \texttt{`[-+]?[.]?[{\textbackslash}d]+(?:,{\textbackslash}d\{3\})*[{\textbackslash}.]?{\textbackslash}d*(?:[eE][-+]?{\textbackslash}d+)?[\%]*'} để phát hiện mọi dạng số (số nguyên, số thực, ký hiệu khoa học, phần trăm). Ký hiệu phần trăm (\%) được chuyển thành phép chia cho 100, dấu phẩy ngăn cách hàng nghìn được loại bỏ. Một dự đoán được coi là đúng nếu $|\text{pred} - \text{label}| \leq 10^{-2}$ (sử dụng \texttt{math.isclose} với \texttt{abs\_tol = 1e-2}).
+\end{itemize}
+
+Tất cả các điểm số (scores) được báo cáo dưới dạng phần trăm (nhân 100) để thuận tiện cho việc so sánh và trình bày kết quả.
+
+\section{Phân tích Toán học và Kỹ thuật Chuyên sâu}
+\label{sec:in_depth_math}
+
+Để minh chứng cho khả năng hoạt động hiệu quả của kiến trúc TinyRecursiveModel dù bị giới hạn nghiêm ngặt về số lượng tham số (chỉ khoảng 7 triệu tham số), phần này sẽ trình bày một cách tường minh các cơ sở toán học và những định lý nền tảng đằng sau các quyết định thiết kế kiến trúc, thuật toán tối ưu hóa và các phương pháp đánh giá của mô hình.
+
+\subsection{Hệ động lực học và Phương trình Vi phân Thường (ODE) trong Cơ chế Đệ quy}
+
+Kiến trúc đệ quy của TRM không đơn thuần là sự chia sẻ trọng số (weight sharing) giữa các lớp nhằm tiết kiệm bộ nhớ, mà bản chất của nó có sự tương đồng sâu sắc với lý thuyết hệ động lực học (dynamical systems) và các mô hình không gian trạng thái liên tục (continuous state-space models). 
+
+\textbf{1. Ánh xạ Đệ quy dưới góc nhìn ODE:}
+Giả sử vector trạng thái ẩn tại bước đệ quy thứ $t$ là $\mathbf{z}_t \in \mathbb{R}^d$. Khi đi qua một khối Transformer lặp lại, trạng thái được cập nhật thông qua một hàm phi tuyến phức hợp $f_\theta$ (bao gồm Attention, FFN, và MoA):
+\begin{equation}
+\mathbf{z}_{t+1} = \mathbf{z}_t + \gamma \cdot f_\theta(\mathbf{z}_t, \mathbf{x})
+\end{equation}
+trong đó $\mathbf{x}$ là thông tin ngữ cảnh đầu vào không đổi (ví dụ: embedding của token hiện tại) và $\gamma$ là kích thước bước nhảy (step size) do các hệ số kết nối tắt (như DeepNorm) kiểm soát.
+Hệ thức truy hồi này chính là phép rời rạc hóa Euler hướng đi tới (Forward Euler Discretization) của một phương trình vi phân thường (ODE):
+\begin{equation} \label{eq:ode}
+\frac{d\mathbf{z}(\tau)}{d\tau} = f_\theta(\mathbf{z}(\tau), \mathbf{x})
+\end{equation}
+với điều kiện ban đầu $\mathbf{z}(0) = \mathbf{z}_0$ (được khởi tạo từ lớp nhúng) và bước thời gian $\Delta \tau = \gamma$. Quá trình lặp đệ quy qua $R$ vòng tương đương với việc tích phân số học phương trình ODE này từ $\tau = 0$ đến $\tau = R \cdot \gamma$. Sự liên tục này giải thích tại sao mô hình có thể tự định tuyến (route) tín hiệu thông tin của mình một cách mượt mà và tại sao nó đòi hỏi một cơ chế kiểm soát phương sai rất chặt chẽ.
+
+\textbf{2. Định lý Điểm bất động Banach (Banach Fixed-Point Theorem):}
+Mục tiêu của quá trình suy luận (reasoning) là hội tụ về một trạng thái ổn định biểu diễn được câu trả lời. Theo định lý điểm bất động Banach, nếu ánh xạ cập nhật trạng thái là một \textit{toán tử co} (contraction mapping) trên không gian metric hoàn đủ $\mathbb{R}^d$, thì chuỗi $\mathbf{z}_t$ sẽ hội tụ về một điểm bất động duy nhất $\mathbf{z}^*$. 
+Để ép mạng hoạt động như một toán tử co, TRM áp dụng cơ chế Trung bình Động Hàm mũ (Exponential Moving Average - EMA) ở cuối mỗi vòng lặp đệ quy:
+\begin{equation}
+\mathbf{z}_{t+1}' = \lambda \mathbf{z}_t + (1 - \lambda) \mathbf{z}_{t+1}
+\end{equation}
+Việc nội suy (interpolation) này có tác dụng như một bộ giảm chấn (damping factor). Hệ số $\lambda \in (0,1)$ ép chuỗi quỹ đạo của $\mathbf{z}_t$ không bị dao động phân kỳ, rút ngắn bán kính phổ (spectral radius) của ma trận Jacobian $\nabla_{\mathbf{z}} f_\theta$, bảo đảm rằng Lipschitz constant $L < 1$. Nhờ đó, mô hình vẫn giữ được sự ổn định ngay cả khi số vòng lặp $R \to \infty$.
+
+\subsection{Toán học của Trình tối ưu hóa AdamW và Hàm Mất mát}
+
+\textbf{1. Hàm Mất mát Entropy Chéo Cực đại Hóa Khả năng (Maximum Likelihood Estimation):}
+Quá trình huấn luyện tinh chỉnh (SFT) dựa trên nguyên lý cực đại hóa khả năng (MLE). Với một chuỗi mục tiêu $Y = (y_1, y_2, \ldots, y_K)$ và ngữ cảnh $X$, hàm mất mát chuẩn là Entropy Chéo (Cross-Entropy Loss):
+\begin{equation}
+\mathcal{L}_{\text{CE}}(\theta) = - \frac{1}{K} \sum_{t=1}^{K} \log P_\theta(y_t \mid y_{<t}, X)
+\end{equation}
+Trong đó $P_\theta(y_t)$ được tính bằng cách áp dụng hàm softmax lên vector logit $\mathbf{s}_t \in \mathbb{R}^{|V|}$:
+\begin{equation}
+P_\theta(y_t = i) = \frac{\exp(s_{t,i})}{\sum_{j=1}^{|V|} \exp(s_{t,j})}
+\end{equation}
+Đối với các tác vụ đa nhiệm có độ dài sinh văn bản chênh lệch lớn (ví dụ NER chỉ sinh vài từ, trong khi ConvFinQA sinh cả phương trình dài), gradient phân bổ ngược sẽ rất khác biệt. Hệ số tổn thất (loss mask) được áp dụng tại các token không mang thông tin nhãn (chỉ là ngữ cảnh) để đặt gradient bằng 0.
+
+\textbf{2. Động lực học Tối ưu của AdamW:}
+Để cập nhật $\theta$ sao cho cực tiểu hóa $\mathcal{L}_{\text{CE}}$, hệ thống sử dụng thuật toán AdamW (Adam với Weight Decay phân rã trực tiếp). Các phương trình cập nhật tại bước tối ưu thứ $t$ (khác với $t$ trong giải mã) được mô tả bằng động học của hai moment:
+\begin{align}
+\mathbf{m}_t &= \beta_1 \mathbf{m}_{t-1} + (1 - \beta_1) \mathbf{g}_t \quad &\text{(Moment bậc 1 - Gradient trung bình)} \\
+\mathbf{v}_t &= \beta_2 \mathbf{v}_{t-1} + (1 - \beta_2) \mathbf{g}_t \odot \mathbf{g}_t \quad &\text{(Moment bậc 2 - Phương sai chưa tâm hóa)}
+\end{align}
+với $\mathbf{g}_t = \nabla_\theta \mathcal{L}(\theta_{t-1})$. Để khử chệch về 0 ở các bước đầu (bias correction), hai moment được hiệu chỉnh:
+\begin{equation}
+\hat{\mathbf{m}}_t = \frac{\mathbf{m}_t}{1 - \beta_1^t}, \quad \hat{\mathbf{v}}_t = \frac{\mathbf{v}_t}{1 - \beta_2^t}
+\end{equation}
+Luật cập nhật trọng số tích hợp phân rã trọng số (weight decay) $\lambda$:
+\begin{equation}
+\theta_t = \theta_{t-1} - \eta_t \left( \frac{\hat{\mathbf{m}}_t}{\sqrt{\hat{\mathbf{v}}_t} + \epsilon} + \lambda \theta_{t-1} \right)
+\end{equation}
+Việc đưa $\lambda \theta_{t-1}$ ra ngoài phân thức của $\hat{\mathbf{v}}_t$ (đặc trưng của AdamW so với L2-Regularized Adam) là một can thiệp toán học cực kỳ quan trọng đối với các mô hình nhỏ như TRM. Khi số lượng tham số ít, nếu bị hiệu chỉnh bởi $\sqrt{\hat{\mathbf{v}}_t}$, các trọng số có gradient biến động lớn sẽ bị phạt rất nhẹ, dễ dẫn đến quá khớp. Phạt trực tiếp đảm bảo chuẩn L2 của toàn bộ ma trận trọng số $\lVert \mathbf{W} \rVert_2$ bị ép nhỏ một cách đồng đều. Tham số học $\eta_t$ tuân theo lịch trình Cosine Annealing để giảm xóc (anneal) gradient về cuối:
+\begin{equation}
+\eta_t = \eta_{\min} + \frac{1}{2}(\eta_{\max} - \eta_{\min})\left(1 + \cos\left(\frac{t}{T_{\max}}\pi\right)\right)
+\end{equation}
+
+\subsection{Huấn luyện Độ chính xác Hỗn hợp (Mixed Precision) và Gradient Underflow}
+Để tối đa hóa thông lượng tính toán (TFLOPS) trên Tensor Core của GPU và giảm 50\% lượng VRAM sử dụng, TRM sử dụng huấn luyện độ chính xác hỗn hợp (Mixed Precision FP16/FP32). Phép nhân ma trận (MatMul) trong Attention và FFN được tính ở dấu phẩy động 16-bit, nhưng quá trình cộng dồn gradient và AdamW được giữ ở 32-bit.
+
+Vấn đề toán học nghiêm trọng của FP16 là khoảng biểu diễn hẹp (dynamic range). Số thực nhỏ nhất lớn hơn $0$ có thể biểu diễn được là khoảng $5.96 \times 10^{-8}$ (đối với subnormal) và $6.10 \times 10^{-5}$ (đối với số chuẩn hóa). Trong mạng sâu, gradient lùi về các lớp đầu tiên thường bị suy giảm theo cấp số nhân (Vanishing Gradient), làm cho các giá trị gradient rơi vào vùng không thể biểu diễn, dẫn đến bị làm tròn về $0$ (Gradient Underflow).
+Mã nguồn khắc phục bằng kỹ thuật Dynamic Loss Scaling. Hàm mất mát $\mathcal{L}$ được nhân với một hằng số khuếch đại $S$ (khởi tạo lớn, ví dụ $S = 2^{16}$) trước khi lan truyền ngược:
+\begin{equation}
+\mathcal{L}_{\text{scaled}} = \mathcal{L} \times S \implies \frac{\partial \mathcal{L}_{\text{scaled}}}{\partial \theta} = S \frac{\partial \mathcal{L}}{\partial \theta}
+\end{equation}
+Nhờ nhân $S$, giá trị gradient được tịnh tiến lên vùng an toàn của phổ biểu diễn FP16. Trước bước cập nhật tham số (optimizer step), các gradient sẽ được dịch ngược về tỷ lệ thật bằng cách chia cho $S$ trong không gian FP32. Nếu phát hiện giá trị vô cực (Infinity) hay NaN trong gradient do $S$ quá lớn, $S$ sẽ tự động bị giảm đi một nửa ($S \leftarrow S/2$) cho batch tiếp theo.
+
+\subsection{Phân tích Chặn Độ phức tạp Tính toán và Không gian (Complexity Bounds)}
+Một trong những lý do chính khiến TRM ưu việt cho việc triển khai trên thiết bị nhúng là các giới hạn chặt chẽ về độ phức tạp (Big-O Bounds).
+
+\textbf{1. Độ phức tạp của Multi-Head Attention (MHA) so với Grouped Query Attention (GQA):}
+Với một chuỗi dài $T$ và chiều đặc trưng $d$, MHA tiêu chuẩn phải duy trì các phép chiếu Q, K, V có cùng số head $n_h$. Ma trận trọng số cần $\mathcal{O}(3 d^2)$ tham số. Bộ đệm KV-Cache trong lúc giải mã (inference) sẽ có kích thước:
+\begin{equation}
+\text{Memory}_{\text{KV}} = 2 \cdot B \cdot T \cdot n_h \cdot d_h \cdot \text{bytes\_per\_param}
+\end{equation}
+Bằng cách dùng GQA với số nhóm $n_{kv} < n_h$ (trong TRM $n_h=6$, $n_{kv}=2$), số lượng tham số chiếu $\mathbf{W}_{kv}$ giảm xuống $\frac{n_{kv}}{n_h}$ lần. Quan trọng hơn, không gian bộ nhớ KV-Cache giảm đi đúng $n_h / n_{kv} = 3$ lần, giải phóng trực tiếp nút thắt băng thông bộ nhớ (memory bandwidth bottleneck), cho phép tăng tốc độ sinh từ vựng (tokens per second). Tổng số phép tính FLOPs cho một khối chú ý rút xuống còn $\mathcal{O}\left(T \cdot d^2 \cdot \left(1 + 2 \frac{n_{kv}}{n_h}\right) + T^2 \cdot d\right)$.
+
+\textbf{2. Độ phức tạp của Cơ chế Đệ quy:}
+Nếu mở rộng một mạng $L$ lớp thành một đường ống truyền thẳng, số lượng tham số tỉ lệ tuyến tính $\mathcal{O}(L \cdot d^2)$. Trong TRM, vì trọng số $\theta$ được chia sẻ (weight tied) qua $R$ vòng lặp đệ quy và mỗi vòng có $C$ chu kỳ, tổng số lượng tham số hoàn toàn không phụ thuộc vào độ sâu hiệu dụng $L_{\text{eff}} = R \times C$:
+\begin{equation}
+|\Theta_{\text{TRM}}| = \mathcal{O}(d_{vocab} \cdot d + d^2_{\text{attn}} + d \cdot d_{\text{ff}}) = \mathcal{O}(1) \text{ w.r.t } L_{\text{eff}}
+\end{equation}
+Điều này cho phép TRM với $\sim 7M$ tham số mô phỏng năng lực biểu diễn của các mạng hàng chục triệu tham số, đánh đổi bằng số lần thực thi phép toán (Compute Time) tăng lên tuyến tính $\mathcal{O}(L_{\text{eff}})$. Tuy nhiên, với các thiết bị vi xử lý giới hạn SRAM nhưng CPU/GPU mạnh, việc đánh đổi Thời gian (Time) để lấy Không gian (Space) là sự lựa chọn tối ưu theo lý thuyết độ phức tạp không gian (Space Complexity Theory).
+
+\subsection{Cơ sở Phương pháp luận về KL-Divergence trong Đánh giá Đa Nhiệm}
+Mục tiêu đánh giá không chỉ đo lường việc mô hình đoán trúng bao nhiêu câu (Accuracy/F1), mà còn đo lường độ lệch giữa phân phối suy luận của mô hình và phân phối thế giới thực.
+Gọi phân phối xác suất dự đoán của mô hình là $P_{\theta}(y \mid x)$ trên không gian nhãn $Y$, và phân phối nhãn chuẩn là $P_{\text{true}}(y \mid x)$ (dưới dạng one-hot encoding). Khoảng cách thống kê giữa hai phân phối được ước lượng chặt chẽ thông qua Kullback-Leibler (KL) Divergence:
+\begin{equation}
+D_{\text{KL}}(P_{\text{true}} \parallel P_{\theta}) = \sum_{y \in Y} P_{\text{true}}(y \mid x) \log\left(\frac{P_{\text{true}}(y \mid x)}{P_{\theta}(y \mid x)}\right)
+\end{equation}
+Trong thực nghiệm, việc tối thiểu hóa hàm $\mathcal{L}_{\text{CE}}$ chính là tối thiểu hóa $D_{\text{KL}}$. Để đảm bảo độ bền vững (robustness) của TRM khi chuyển miền từ dữ liệu chung sang tài chính chuyên sâu, các độ đo Weighted F1 và Exact Match được thiết lập. 
+Phương pháp "Weighted F1" xử lý hiệu ứng mất cân bằng phân phối $P(Y)$:
+\begin{equation}
+F1_{\text{weighted}} = \sum_{c=1}^{C} W_c \cdot F1_c, \quad \text{với } W_c = \frac{N_c}{\sum N_i}
+\end{equation}
+Cách tiếp cận này trừng phạt nghiêm khắc các mô hình bị sụp đổ hàm mục tiêu (mode collapse) – trạng thái mà mô hình chỉ phán đoán các nhãn đa số (majority class) để tối ưu điểm Accuracy giả tạo. Sự hiện diện của các điểm số cao và ổn định trên mọi tác vụ chứng tỏ không gian biểu diễn của mô hình không bị thu hẹp, bảo tồn được sự đa dạng thông tin theo nguyên lý Nút thắt Thông tin (Information Bottleneck Principle).
+
+\subsection{Khảo sát Định lý Biểu diễn Phổ quát trong Không gian Đệ quy}
+Mọi kiến trúc mạng nơ-ron phải thỏa mãn Định lý Biểu diễn Phổ quát (Universal Approximation Theorem - UAT). UAT truyền thống (Cybenko, 1989) khẳng định một mạng nơ-ron truyền thẳng với ít nhất một lớp ẩn phi tuyến rộng tùy ý có thể xấp xỉ bất kỳ hàm liên tục nào. 
+Nhưng TRM giới hạn độ rộng $d$ cực kỳ hẹp. Do đó, TRM đạt được khả năng biểu diễn phổ quát dựa trên UAT dành cho mạng siêu sâu (Depth-based UAT) và mạng phản hồi (Recurrent UAT). Bằng cách tái sử dụng khối Transformer $R$ lần, mô hình định nghĩa hàm xấp xỉ dưới dạng một hàm hợp (composition of functions):
+\begin{equation}
+\mathcal{F}(x) = \left( \mathcal{H}_\theta^{(R)} \circ \mathcal{H}_\theta^{(R-1)} \circ \ldots \circ \mathcal{H}_\theta^{(1)} \right)(x)
+\end{equation}
+Với $\mathcal{H}_\theta$ liên tục có chứa hàm Lipschitz như SiLU, độ đo sai số xấp xỉ (approximation error bound) $\epsilon$ suy giảm theo cấp số nhân với độ sâu $R$. Điều này lý giải tại sao mô hình có thể giải quyết các tác vụ tính toán chuỗi của ConvFinQA – một dạng tác vụ đòi hỏi khả năng mô phỏng máy Turing (Turing Completeness) mà các mạng nơ-ron nông không thể thực hiện được bất kể chúng rộng bao nhiêu.

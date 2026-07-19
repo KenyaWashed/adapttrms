@@ -1,0 +1,37 @@
+\chapter{Tài liệu tham khảo và Phụ lục}
+\label{Chapter6}
+
+\section{Tài liệu tham khảo}
+Toàn bộ các tài liệu, bài báo khoa học và công trình nghiên cứu làm cơ sở lý thuyết cho đề tài được liệt kê chi tiết tại danh mục \textbf{Tài liệu tham khảo} (theo chuẩn IEEE) ở cuối cuốn báo cáo này. 
+
+Về mặt học thuật, các nền tảng lý thuyết và nghiên cứu tiêu biểu đóng vai trò định hình cho đề tài bao gồm ba nhóm chính:
+\begin{itemize}
+    \item \textbf{Nhóm nghiên cứu về Thích ứng Miền (Domain Adaptation):} Điển hình là công trình \textit{AdaptLLM} (Cheng et al., 2024) đề xuất kỹ thuật chuyển đổi văn bản tài chính thô thành các bộ dữ liệu Đọc hiểu (Reading Comprehension) nhằm hạn chế hiện tượng quên thảm khốc (catastrophic forgetting).
+    \item \textbf{Nhóm nghiên cứu về Kiến trúc Đệ quy (Recursive Inference):} Các tài liệu liên quan đến mạng nơ-ron đệ quy (Recursive Neural Networks), kỹ thuật chia sẻ trọng số (weight sharing), và cơ chế Giám sát Sâu (Deep Supervision) cho phép mô hình học sâu thực hiện tự sửa lỗi qua nhiều bước (multi-step self-correction).
+    \item \textbf{Nhóm nghiên cứu về Nền tảng LLMs:} Các bài báo kiến trúc của LLaMA cung cấp cơ sở để thiết kế các khối cơ bản của mô hình đề xuất như: Chuẩn hóa Root Mean Square (RMSNorm), Mã hóa vị trí xoay (Rotary Position Embedding - RoPE), và hàm kích hoạt SwiGLU.
+\end{itemize}
+
+\section{Phụ lục}
+
+\subsection{Phụ lục A: Mã nguồn và Dữ liệu}
+Để đảm bảo tính minh bạch và khả năng tái tạo (reproducibility) của công trình, toàn bộ mã nguồn của hệ thống được tổ chức thành một gói phần mềm hoàn chỉnh và sẵn sàng để triển khai. 
+\begin{itemize}
+    \item \textbf{Kho lưu trữ mã nguồn (Source Code Repository):} Toàn bộ mã nguồn, các tệp cấu hình YAML (Hydra), và tài liệu hướng dẫn (\texttt{README.md}) được lưu trữ công khai tại địa chỉ: \url{https://github.com/KenyaWashed/adapttrms}.
+    \item \textbf{Cấu trúc luồng thực thi chính:}
+    \begin{itemize}
+        \item \texttt{src/data/raw2read.py}: Mô-đun phụ trách chuyển đổi tự động văn bản thô thành định dạng dữ liệu Hỏi-Đáp có cấu trúc.
+        \item \texttt{src/train.py}: Script thực thi quá trình Huấn luyện Tinh chỉnh có Giám sát (SFT) với cơ chế Deep Supervision trên môi trường đa GPU.
+        \item \texttt{src/inference.py}: Script tự động hóa quá trình đánh giá (Evaluation) các độ đo (F1-score, Exact Match, Entity-level F1) trên 5 tập dữ liệu tài chính benchmark.
+    \end{itemize}
+    \item \textbf{Dữ liệu thực nghiệm:} Đề tài sử dụng bộ dữ liệu mã nguồn mở \texttt{AdaptLLM/finance-tasks} được lưu trữ công khai trên HuggingFace Hub.
+\end{itemize}
+
+\subsection{Phụ lục B: Cấu hình Siêu tham số (Hyperparameters)}
+Các cấu hình siêu tham số (Hyperparameters) chính được sử dụng để huấn luyện mô hình Tiny Recursive Model (v6) đạt được các kết quả báo cáo ở Chương 4 trên hệ thống phần cứng $2 \times$ NVIDIA Tesla T4 (Kaggle):
+\begin{itemize}
+    \item \textbf{Kích thước lô (Batch Size):} $8$ mẫu trên mỗi thiết bị GPU. 
+    \item \textbf{Thuật toán tối ưu hóa (Optimizer):} Sử dụng AdamW với các siêu tham số $\beta_1 = 0.9$, $\beta_2 = 0.999$, và hệ số suy giảm trọng số (weight decay) là $0.01$.
+    \item \textbf{Tốc độ học (Learning Rate):} Khởi tạo ở mức $5 \times 10^{-5}$, kết hợp với lịch trình giảm dần theo hàm Cosine (Cosine learning rate scheduler) kèm theo giai đoạn khởi động nóng (warm-up).
+    \item \textbf{Số vòng lặp đệ quy (Recursive Cycles / Depth):} Lớp đệ quy chính được lặp lại 3 chu kỳ ($C=3$) trong mỗi lượt lan truyền tiến (forward pass) để thực hiện tính toán sâu.
+    \item \textbf{Định dạng độ chính xác (Precision):} Sử dụng FP16 (Mixed Precision) kết hợp \texttt{model\_parallel=true} để tối ưu hóa bộ nhớ GPU và tăng tốc quá trình huấn luyện.
+\end{itemize}

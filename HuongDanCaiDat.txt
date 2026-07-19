@@ -1,0 +1,249 @@
+================================================================================
+           HƯỚNG DẪN CÀI ĐẶT - AdaptTRMs (Adapting Large Language Models)
+================================================================================
+
+Link github: https://github.com/KenyaWashed/adapttrms
+
+================================================================================
+1. YÊU CẦU HỆ THỐNG
+================================================================================
+
+1.1. Hệ điều hành
+    - Windows 10/11 (đã kiểm thử)
+    - Linux (Ubuntu 18.04+)
+    - macOS (hỗ trợ nhưng chưa kiểm thử GPU)
+
+1.2. Phần cứng
+    - CPU: Intel hoặc AMD, tối thiểu 4 nhân
+    - RAM: Tối thiểu 16 GB (khuyến nghị 32 GB khi huấn luyện)
+    - GPU (khuyến nghị): NVIDIA GPU hỗ trợ CUDA
+      + Tối thiểu: 8 GB VRAM (cho TinyRecursiveModel)
+      + Khuyến nghị: 16 GB+ VRAM (cho mô hình HuggingFace 7B/13B)
+      + Hỗ trợ multi-GPU: 1, 2, 4, hoặc 8 GPU
+    - Ổ cứng: Tối thiểu 20 GB trống (cho cache mô hình và dữ liệu)
+
+================================================================================
+2. CÔNG CỤ VÀ MÔI TRƯỜNG PHÁT TRIỂN
+================================================================================
+
+2.1. Python
+    - Phiên bản: Python 3.8 trở lên (khuyến nghị Python 3.10+)
+    - Tải về: https://www.python.org/downloads/
+
+2.2. CUDA Toolkit (nếu sử dụng GPU NVIDIA)
+    - Phiên bản: CUDA 11.7 trở lên (khuyến nghị CUDA 11.8 hoặc 12.x)
+    - Tải về: https://developer.nvidia.com/cuda-toolkit-archive
+    - Kiểm tra cài đặt:
+        nvcc --version
+        nvidia-smi
+
+2.3. Git
+    - Tải về: https://git-scm.com/downloads
+    - Dùng để clone mã nguồn
+
+2.4. IDE/Trình soạn thảo (tùy chọn)
+    - Visual Studio Code (khuyến nghị)
+      + Extension hữu ích: Python, Pylance, Jupyter
+    - PyCharm
+    - Jupyter Notebook (đã có sẵn notebook trong dự án)
+
+2.5. Trình duyệt Bash/Shell
+    - Windows: Git Bash hoặc WSL (Windows Subsystem for Linux)
+      (Cần thiết để chạy các script .sh trong thư mục scripts/)
+    - Linux/macOS: Terminal mặc định
+
+================================================================================
+3. CÀI ĐẶT MÔI TRƯỜNG PYTHON
+================================================================================
+
+3.1. Tạo môi trường ảo (khuyến nghị)
+
+    # Dùng venv
+    python -m venv venv
+
+    # Kích hoạt môi trường ảo
+    # Windows (PowerShell):
+    .\venv\Scripts\Activate.ps1
+    # Windows (CMD):
+    .\venv\Scripts\activate.bat
+    # Linux/macOS:
+    source venv/bin/activate
+
+    Hoặc dùng Conda:
+    conda create -n adapttrms python=3.10 -y
+    conda activate adapttrms
+
+3.2. Cài đặt PyTorch (phải cài TRƯỚC các thư viện khác)
+
+    # GPU (CUDA 11.8):
+    pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu118
+
+    # GPU (CUDA 12.1):
+    pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu121
+
+    # CPU only:
+    pip install torch torchvision torchaudio
+
+    # Kiểm tra PyTorch và CUDA:
+    python -c "import torch; print(f'PyTorch: {torch.__version__}'); print(f'CUDA available: {torch.cuda.is_available()}')"
+
+3.3. Cài đặt các thư viện phụ thuộc
+
+    pip install -r requirements.txt
+
+================================================================================
+4. DANH SÁCH THƯ VIỆN PHỤ THUỘC (requirements.txt)
+================================================================================
+
+    Tên thư viện          Mô tả
+    --------------------- ------------------------------------------------
+    pysbd                 Tách câu (sentence boundary detection)
+    sentencepiece         Tokenizer SentencePiece cho xử lý dữ liệu thô
+    tqdm==4.64.1          Thanh tiến trình
+    progressbar==2.5      Thanh tiến trình (bổ sung)
+    accelerate            Thư viện Accelerate của HuggingFace (multi-GPU, 
+                          mixed precision)
+    cached_property       Cached property decorator
+    scikit-learn          Thư viện ML cho tính toán metric
+    datasets              HuggingFace Datasets (tải dữ liệu benchmark)
+    transformers          HuggingFace Transformers (tokenizer, mô hình LLM)
+    tokenizers            HuggingFace Tokenizers (backend cho transformers)
+    hydra-core            Quản lý cấu hình (config) bằng YAML
+    more_itertools        Tiện ích cho iterator (phân chia dữ liệu)
+    nereval               Đánh giá NER (Named Entity Recognition)
+    omegaconf==2.3.0      Thư viện config YAML (backend cho Hydra)
+    huggingface-hub       Tương tác với HuggingFace Hub
+
+    Thư viện KHÔNG có trong requirements.txt nhưng CẦN THIẾT:
+    --------------------- ------------------------------------------------
+    torch (PyTorch)       Framework deep learning chính (cài riêng ở bước 3.2)
+
+================================================================================
+5. CẤU TRÚC THƯ MỤC DỰ ÁN
+================================================================================
+
+    adapttrms/
+    ├── configs/                    # File cấu hình YAML
+    │   ├── train.yaml              #   Cấu hình huấn luyện TinyRecursiveModel
+    │   └── inference.yaml          #   Cấu hình suy luận (inference)
+    ├── data_samples/               # Dữ liệu mẫu
+    │   ├── input-raw-texts/        #   Văn bản thô đầu vào (12 file .txt)
+    │   ├── domain.spm              #   Mô hình SentencePiece miền chuyên biệt
+    │   ├── general.spm             #   Mô hình SentencePiece tổng quát (LLaMA-7B)
+    │   └── README.md               #   Mô tả dữ liệu mẫu
+    ├── images/                     # Hình ảnh minh họa
+    │   └── comparison.png          #   So sánh hiệu suất mô hình
+    ├── scripts/                    # Shell scripts
+    │   ├── train.sh                #   Script huấn luyện
+    │   ├── inference.sh            #   Script suy luận và đánh giá
+    │   └── README.md               #   Hướng dẫn chi tiết
+    ├── src/                        # Mã nguồn chính
+    │   ├── __init__.py
+    │   ├── data/
+    │   │   ├── __init__.py
+    │   │   └── collators.py        #   Data collator cho DataLoader
+    │   ├── dataset_readers/
+    │   │   ├── __init__.py
+    │   │   ├── task.py             #   Định nghĩa các task benchmark
+    │   │   ├── train_dsr.py        #   Dataset reader cho huấn luyện
+    │   │   └── inference_dsr.py    #   Dataset reader cho suy luận
+    │   ├── models/
+    │   │   ├── __init__.py
+    │   │   ├── model.py            #   Factory functions tải mô hình
+    │   │   └── tiny_recursive_model.py  # TinyRecursiveModel (TRM)
+    │   └── utils/
+    │       ├── __init__.py
+    │       ├── cache_util.py       #   Đọc/ghi file JSON có buffer
+    │       ├── dataset_utils.py    #   Tiện ích padding tensor
+    │       ├── log_utils.py        #   Tiện ích logging
+    │       ├── metric.py           #   Tính toán các metric đánh giá
+    │       └── qa_utils.py         #   Tiện ích cho QA tasks
+    ├── utils/
+    │   └── read.py                 #   Xử lý chuyển đổi raw → reading comprehension
+    ├── train.py                    # Script huấn luyện chính (Hydra entry point)
+    ├── inference.py                # Script suy luận chính (Hydra entry point)
+    ├── raw2read.py                 # Chuyển đổi văn bản thô → reading comprehension
+    ├── requirements.txt            # Danh sách thư viện phụ thuộc
+    ├── README.md                   # Tài liệu tổng quan dự án
+    ├── adapttrm-runner.ipynb       # ★ Notebook chính: chạy inference & evaluate
+    │                               #   trên Kaggle (clone repo, cài đặt, chạy pipeline)
+    ├── TRM_for_text.ipynb          # Notebook thử nghiệm TRM (tham khảo)
+    ├── text_trm.ipynb              # Notebook TRM cho text (tham khảo)
+    └── adaptllms_runner.ipynb      # Notebook chạy AdaptLLM (tham khảo)
+
+================================================================================
+6. CÀI ĐẶT VÀ CẤU HÌNH BỔ SUNG
+================================================================================
+
+6.1. HuggingFace Hub (để tải mô hình và dữ liệu)
+    - Đăng ký tài khoản: https://huggingface.co/join
+    - Đăng nhập CLI (nếu cần tải mô hình gated):
+        pip install huggingface-hub
+        huggingface-cli login
+
+6.2. Các mô hình có sẵn trên HuggingFace
+    - Biomedicine: AdaptLLM/medicine-LLM, AdaptLLM/medicine-LLM-13B
+    - Finance:     AdaptLLM/finance-LLM, AdaptLLM/finance-LLM-13B
+    - Law:         AdaptLLM/law-LLM, AdaptLLM/law-LLM-13B
+    - Chat models: AdaptLLM/medicine-chat, AdaptLLM/finance-chat, AdaptLLM/law-chat
+    - Instruction-Pretrain: instruction-pretrain/medicine-Llama3-8B,
+                            instruction-pretrain/finance-Llama3-8B
+
+6.3. Dữ liệu benchmark có sẵn trên HuggingFace
+    - Finance:     AdaptLLM/finance-tasks  (NER, FPB, FiQA_SA, Headline, ConvFinQA)
+
+6.4. Accelerate (cấu hình multi-GPU)
+    - Cấu hình lần đầu:
+        accelerate config
+    - Hoặc sử dụng cấu hình mặc định (không cần chạy accelerate config)
+
+================================================================================
+7. KIỂM TRA CÀI ĐẶT
+================================================================================
+
+    Chạy các lệnh sau để kiểm tra cài đặt đã hoàn tất:
+
+    # Kiểm tra Python
+    python --version
+
+    # Kiểm tra PyTorch và CUDA
+    python -c "import torch; print('PyTorch:', torch.__version__); print('CUDA:', torch.cuda.is_available())"
+
+    # Kiểm tra các thư viện chính
+    python -c "import transformers; print('Transformers:', transformers.__version__)"
+    python -c "import accelerate; print('Accelerate:', accelerate.__version__)"
+    python -c "import hydra; print('Hydra:', hydra.__version__)"
+    python -c "import datasets; print('Datasets:', datasets.__version__)"
+    python -c "import sentencepiece; print('SentencePiece OK')"
+    python -c "import pysbd; print('PySBD OK')"
+
+    # Kiểm tra import mã nguồn dự án (chạy từ thư mục gốc adapttrms/)
+    python -c "from src.models.tiny_recursive_model import TinyRecursiveModel; print('TinyRecursiveModel OK')"
+    python -c "from src.dataset_readers.task import task_map; print('Tasks:', list(task_map.cls_dic.keys()))"
+
+================================================================================
+8. XỬ LÝ LỖI THƯỜNG GẶP
+================================================================================
+
+8.1. Lỗi "ModuleNotFoundError: No module named 'src'"
+    → Đảm bảo chạy lệnh từ thư mục gốc adapttrms/
+    → Hoặc thêm thư mục gốc vào PYTHONPATH:
+        set PYTHONPATH=d:\KHTN\Tốt nghiệp\thesis\adapttrms   (Windows)
+        export PYTHONPATH=/path/to/adapttrms                  (Linux)
+
+8.2. Lỗi "CUDA out of memory"
+    → Giảm batch_size trong configs/train.yaml hoặc configs/inference.yaml
+    → Bật mixed_precision: "fp16" trong configs/train.yaml
+    → Sử dụng use_checkpoint: true để tiết kiệm VRAM (~30%)
+
+8.3. Lỗi "RuntimeError: size mismatch" khi tải checkpoint
+    → Đảm bảo dim, n_heads, n_layers trong inference.yaml khớp với train.yaml
+    → Mô hình tự động căn chỉnh max_seq_len từ checkpoint
+
+8.4. Lỗi với script .sh trên Windows
+    → Cài Git Bash hoặc WSL
+    → Hoặc chạy trực tiếp bằng Python thay vì shell script
+
+================================================================================
+                              KẾT THÚC HƯỚNG DẪN CÀI ĐẶT
+================================================================================

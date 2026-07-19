@@ -1,0 +1,346 @@
+================================================================================
+           HƯỚNG DẪN SỬ DỤNG - AdaptTRMs (Adapting Large Language Models)
+================================================================================
+
+
+LƯU Ý QUAN TRỌNG:
+  - Tất cả các lệnh đều chạy từ thư mục gốc của dự án: adapttrms/
+  - Đảm bảo đã hoàn tất cài đặt theo file HuongDanCaiDat.txt
+  - Kích hoạt môi trường ảo trước khi chạy
+
+================================================================================
+PHẦN A: CHUYỂN ĐỔI DỮ LIỆU THÔ THÀNH READING COMPREHENSION
+================================================================================
+
+Mục đích: Chuyển văn bản thô (raw text) thành dạng Reading Comprehension
+để sử dụng cho continued pre-training trên các LLM.
+
+1. CHẠY VỚI DỮ LIỆU MẪU (mặc định)
+--------------------------------------------------------------------------------
+
+    python raw2read.py
+
+    Lệnh trên sẽ:
+    - Đọc các file .txt từ: data_samples/input-raw-texts/
+    - Sử dụng mô hình SentencePiece:
+        + general.spm (từ LLaMA-7B)
+        + domain.spm  (từ miền chuyên biệt)
+    - Xuất kết quả vào: data_samples/output-read-compre/
+
+2. CHẠY VỚI DỮ LIỆU TÙY CHỈNH
+--------------------------------------------------------------------------------
+
+    python raw2read.py \
+        --input_dir <đường_dẫn_thư_mục_văn_bản_thô> \
+        --output_dir <đường_dẫn_thư_mục_đầu_ra> \
+        --general_spm_path <đường_dẫn_general.spm> \
+        --domain_spm_path <đường_dẫn_domain.spm> \
+        --domain_name <tên_miền>
+
+    Ví dụ:
+    python raw2read.py \
+        --input_dir ./my_data/raw_texts \
+        --output_dir ./my_data/reading_comprehension \
+        --general_spm_path ./data_samples/general.spm \
+        --domain_spm_path ./data_samples/domain.spm \
+        --domain_name biomedicine
+
+    Các giá trị domain_name hỗ trợ: biomedicine, finance, law
+
+    Lưu ý về định dạng đầu vào:
+    - Mỗi file .txt trong input_dir là một văn bản thô
+    - Dòng đầu tiên của mỗi file là tiêu đề (title), phân cách bằng \n
+    - Nếu văn bản không có tiêu đề, sửa raw2read.py (xem comment trong code)
+
+================================================================================
+PHẦN B: HUẤN LUYỆN MÔ HÌNH TINYRECURSIVEMODEL (SFT)
+================================================================================
+
+Mục đích: Fine-tune mô hình TinyRecursiveModel trên các task benchmark
+bằng phương pháp Supervised Fine-Tuning (SFT) với causal language modelling.
+
+1. HUẤN LUYỆN BẰNG PYTHON TRỰC TIẾP (khuyến nghị trên Windows)
+--------------------------------------------------------------------------------
+
+    # Huấn luyện với cấu hình mặc định (configs/train.yaml)
+    python train.py
+
+    # Huấn luyện với multi-GPU qua Accelerate
+    accelerate launch --num_processes 2 train.py
+
+    # Ghi đè tham số qua dòng lệnh (Hydra overrides)
+    python train.py task_name=NER num_epochs=10 batch_size=4 dim=384
+
+2. HUẤN LUYỆN BẰNG SHELL SCRIPT (Linux/Git Bash)
+--------------------------------------------------------------------------------
+
+    Cú pháp:
+    bash scripts/train.sh [TASK] [NUM_EPOCHS] [BATCH_SIZE] [DIM] [N_GPU]
+
+    Ví dụ:
+    # Huấn luyện trên task NER, 1 GPU
+    bash scripts/train.sh NER 10 4 256 1
+
+    # Huấn luyện trên tất cả task finance, 2 GPU
+    bash scripts/train.sh "NER+FPB+FiQA_SA+Headline+ConvFinQA" 10 8 256 2
+
+3. CÁC THAM SỐ CẤU HÌNH HUẤN LUYỆN QUAN TRỌNG (configs/train.yaml)
+--------------------------------------------------------------------------------
+
+    Tham số                    Mặc định    Mô tả
+    -------------------------  ----------  ----------------------------------------
+    model_name                 tiny_recursive  Loại mô hình
+    tokenizer_name             gpt2        Tokenizer sử dụng
+    vocab_size                 50000       Kích thước từ vựng
+    task_name                  NER+FPB+FiQA_SA+Headline+ConvFinQA
+                                           Các task huấn luyện (nối bằng dấu +)
+    max_length                 1024        Độ dài chuỗi tối đa (prompt + answer)
+    generate_max_len           128         Token dành cho phần sinh văn bản
+    dim                        384         Chiều ẩn của mô hình
+    n_heads                    6           Số attention heads
+    n_layers                   3           Số lớp transformer
+    n_latent_recursions        3           Số vòng lặp latent recursion
+    n_improvement_cycles       3           Số vòng cải thiện (deep supervision)
+    dropout                    0.1         Tỷ lệ dropout
+    num_epochs                 20          Số epoch huấn luyện
+    batch_size                 4           Kích thước batch
+    learning_rate              1.5e-4      Tốc độ học
+    weight_decay               0.01        Hệ số weight decay
+    grad_clip                  1.0         Gradient clipping
+    warmup_steps               300         Số bước warmup
+    mixed_precision            fp16        Độ chính xác hỗn hợp (fp16/bf16/no)
+    output_dir                 ./checkpoints/v7_all_tasks  Thư mục lưu checkpoint
+    early_stopping_patience    3           Dừng sớm sau N epoch không cải thiện
+    target_loss                3.0         Dừng khi loss đạt ngưỡng này
+
+4. KẾT QUẢ HUẤN LUYỆN
+--------------------------------------------------------------------------------
+
+    - Checkpoint được lưu tại: output_dir (mặc định: ./checkpoints/v7_all_tasks/)
+    - File checkpoint có dạng: best_ep{N}_step{S}.pt hoặc final_ep{N}_step{S}.pt
+    - Checkpoint tốt nhất: best_*.pt (dựa trên avg_epoch_loss nhỏ nhất)
+    - Log huấn luyện hiển thị trên console:
+        + loss, avg_loss: Giá trị loss hiện tại và trung bình
+        + lr: Learning rate hiện tại
+        + elapsed: Thời gian đã trôi qua
+
+================================================================================
+PHẦN C: SUY LUẬN VÀ ĐÁNH GIÁ (INFERENCE & EVALUATION)
+================================================================================
+
+Mục đích: Đánh giá mô hình trên các benchmark domain-specific.
+
+★ CÁCH CHÍNH: Sử dụng notebook adapttrm-runner.ipynb trên Kaggle
+   (Đây là phương pháp chính để chạy inference và đánh giá)
+
+1. CHẠY TRÊN KAGGLE VỚI adapttrm-runner.ipynb
+--------------------------------------------------------------------------------
+
+    Bước 1: Mở Kaggle Notebook
+    - Truy cập: https://www.kaggle.com/
+    - Tạo Notebook mới hoặc upload file adapttrm-runner.ipynb
+    - Chọn Accelerator: GPU T4 x2 hoặc GPU P100
+    - Bật Internet (Settings → Internet → On)
+
+    Bước 2: Chạy các cell theo thứ tự trong notebook
+
+    Cell 1 - Dọn dẹp (nếu chạy lại):
+        !rm -rf /kaggle/working/adapttrms
+
+    Cell 2 - Clone mã nguồn từ GitHub:
+        %cd /kaggle/working
+        !git clone -b v5 https://github.com/KenyaWashed/adapttrms.git
+        %cd adapttrms
+
+    Cell 3 - Cài đặt thư viện:
+        !pip install -r requirements.txt
+        !pip install transformers accelerate datasets
+
+    Cell 4 - Cấu hình cache (tránh tràn ổ đĩa):
+        import os
+        os.environ["HF_HOME"] = "/kaggle/temp/huggingface"
+        os.environ["TRANSFORMERS_CACHE"] = "/kaggle/temp/huggingface/cache"
+        os.environ["HF_HUB_CACHE"] = "/kaggle/temp/huggingface/cache"
+        os.environ["TMPDIR"] = "/kaggle/temp/huggingface/tmp"
+
+    Cell 5 - Chuyển đổi dữ liệu thô (tùy chọn):
+        !python raw2read.py
+
+    Cell 6 - Kiểm tra GPU:
+        import torch
+        print(torch.cuda.device_count())
+        # Kết quả mong đợi: 2 (nếu chọn GPU T4 x2)
+
+    Cell 7 - ★ Chạy Inference & Evaluate:
+        !DOMAIN='finance' && \
+        MODEL_NAME='tiny_recursive' && \
+        ADD_BOS_TOKEN=False && \
+        MODEL_PARALLEL=True && \
+        N_GPU=2 && \
+        MODEL_TYPE='custom' && \
+        bash scripts/inference.sh $DOMAIN $MODEL_NAME $ADD_BOS_TOKEN \
+          $MODEL_PARALLEL $N_GPU $MODEL_TYPE \
+          vocab_size=50000 \
+          output_dir=/tmp/output \
+          res_dir=/tmp/res \
+          cache_dir=/tmp/cache
+
+    Bước 3: Xem kết quả
+    - Kết quả tự động hiển thị trên output của cell cuối cùng
+    - File dự đoán: /tmp/output/tiny_recursive_<TASK>.json
+    - File kết quả: /tmp/res/<TASK>.txt
+    - Kết quả cũng được copy về /kaggle/working tự động
+
+2. TÙY CHỈNH THAM SỐ TRONG NOTEBOOK
+--------------------------------------------------------------------------------
+
+    Thay đổi các biến trong Cell 7 để chạy với cấu hình khác:
+
+    a) Đổi domain:
+       DOMAIN='biomedicine'   → Tasks: MQP+PubMedQA+RCT+USMLE+ChemProt
+       DOMAIN='finance'       → Tasks: NER+FPB+FiQA_SA+Headline+ConvFinQA
+       DOMAIN='law'           → Tasks: CaseHOLD+SCOTUS+UNFAIR_ToS
+
+    b) Chạy task đơn lẻ (thay DOMAIN bằng tên task):
+       DOMAIN='NER'
+       DOMAIN='FPB'
+
+    c) Dùng mô hình HuggingFace thay vì custom:
+       MODEL_NAME='AdaptLLM/finance-LLM'
+       MODEL_TYPE='huggingface'
+       ADD_BOS_TOKEN=False
+
+    d) Dùng mô hình instruction-pretrain:
+       MODEL_NAME='instruction-pretrain/finance-Llama3-8B'
+       MODEL_TYPE='huggingface'
+       ADD_BOS_TOKEN=True
+
+    e) Dùng checkpoint đã huấn luyện:
+       Thêm tham số: checkpoint_path=./checkpoints/v7_all_tasks/best_ep5_step400.pt
+
+3. CÁC THAM SỐ INFERENCE QUAN TRỌNG
+--------------------------------------------------------------------------------
+
+    Tham số            Mô tả
+    -----------------  --------------------------------------------------
+    DOMAIN             Domain hoặc tên task cụ thể
+    MODEL_NAME         'tiny_recursive' hoặc tên mô hình HuggingFace
+    MODEL_TYPE         'custom' (TRM) hoặc 'huggingface'
+    ADD_BOS_TOKEN      False cho AdaptLLM, True cho instruction-pretrain
+    MODEL_PARALLEL     True nếu mô hình lớn cần chia nhiều GPU
+    N_GPU              Số GPU (1, 2, 4, hoặc 8)
+    vocab_size         50000 (cho tiny_recursive + GPT-2 tokenizer)
+    checkpoint_path    Đường dẫn file .pt (chỉ cho model_type=custom)
+    output_dir         Thư mục lưu file dự đoán
+    res_dir            Thư mục lưu kết quả đánh giá
+    cache_dir          Thư mục cache cho HuggingFace
+
+4. MAPPING DOMAIN → TASKS
+--------------------------------------------------------------------------------
+
+    Domain          Tasks
+    --------------- -------------------------------------------------
+    biomedicine     MQP + PubMedQA + RCT + USMLE + ChemProt
+    finance         NER + FPB + FiQA_SA + Headline + ConvFinQA
+    law             CaseHOLD + SCOTUS + UNFAIR_ToS
+
+5. KẾT QUẢ ĐẦU RA
+--------------------------------------------------------------------------------
+
+    - File dự đoán: <output_dir>/<model_name>_<task_name>.json
+      Chứa: pred (dự đoán), label (nhãn thật), pred_prob (xác suất)
+
+    - File kết quả: <res_dir>/<task_name>.txt
+      Chứa: tên mô hình và các metric đánh giá
+
+    - Các metric đánh giá theo task:
+        Task          Metric
+        ------------- --------------------------
+        FPB           Weighted F1
+        FiQA_SA       Weighted F1
+        Headline      AvgF1 (Headline-specific)
+        NER           Entity-level F1
+        ConvFinQA     Exact Match / EmAcc
+
+================================================================================
+PHẦN D: CÁC NOTEBOOK KHÁC (THAM KHẢO)
+================================================================================
+
+    Ngoài adapttrm-runner.ipynb (notebook chính), dự án còn có:
+
+    1. TRM_for_text.ipynb
+       - Thử nghiệm TinyRecursiveModel cho sinh văn bản
+       - Mục đích: Tham khảo, thử nghiệm mô hình
+
+    2. text_trm.ipynb
+       - Thử nghiệm TRM trên text
+       - Mục đích: Tham khảo
+
+    3. adaptllms_runner.ipynb
+       - Notebook cũ chạy pipeline AdaptLLM (phiên bản cũ)
+       - Mục đích: Tham khảo, đã được thay thế bởi adapttrm-runner.ipynb
+
+================================================================================
+PHẦN E: QUY TRÌNH LÀM VIỆC HOÀN CHỈNH (WORKFLOW)
+================================================================================
+
+    Bước 1: Chuẩn bị dữ liệu (trên local hoặc trong notebook)
+    ─────────────────────────
+    python raw2read.py \
+        --input_dir ./my_data/raw \
+        --output_dir ./my_data/rc \
+        --domain_name finance
+
+    Bước 2: Huấn luyện mô hình (trên local hoặc Kaggle)
+    ──────────────────────────
+    python train.py \
+        task_name="NER+FPB+FiQA_SA+Headline+ConvFinQA" \
+        num_epochs=20 \
+        batch_size=4 \
+        dim=384
+
+    Bước 3: Suy luận và đánh giá (★ dùng adapttrm-runner.ipynb trên Kaggle)
+    ────────────────────────────
+    - Mở adapttrm-runner.ipynb trên Kaggle
+    - Chạy các cell theo thứ tự (xem Phần C mục 1)
+    - Kết quả hiển thị trực tiếp trong notebook
+
+    Bước 4: Xem kết quả
+    ───────────────────
+    - Kết quả in ra trên output của notebook
+    - File dự đoán trong output_dir (/tmp/output)
+    - File điểm đánh giá trong res_dir (/tmp/res)
+    - Kết quả copy về /kaggle/working tự động
+
+================================================================================
+PHẦN F: LƯU Ý QUAN TRỌNG
+================================================================================
+
+1. Tham số add_bos_token:
+   - Đặt False cho các mô hình AdaptLLM (huấn luyện từ LLaMA-1)
+   - Đặt True cho các mô hình instruction-pretrain (huấn luyện từ LLaMA-3)
+   - Mặc định: False trong train.yaml
+
+2. Kiến trúc TinyRecursiveModel khi inference phải khớp với khi training:
+   - dim, n_heads, n_layers, n_latent_recursions, n_improvement_cycles
+   - max_seq_len tự động căn chỉnh từ checkpoint
+
+3. Script inference KHÔNG hỗ trợ Chat models (AdaptLLM/*-chat)
+   - Chỉ dùng cho base models
+
+4. Trên Windows:
+   - num_workers=0 trong train.yaml (tránh lỗi multiprocessing)
+   - Sử dụng Git Bash hoặc WSL để chạy shell scripts
+   - Hoặc chạy trực tiếp bằng Python + Hydra overrides
+
+5. Trên Kaggle (dùng adapttrm-runner.ipynb):
+   - ★ Đây là cách chính để chạy inference và đánh giá
+   - Bật Internet trong Settings để clone repo và tải dữ liệu
+   - Chọn GPU T4 x2 hoặc GPU P100 cho accelerator
+   - Cache dir đặt tại /kaggle/temp/huggingface (tránh tràn /kaggle/working)
+   - Output tự động copy về /kaggle/working
+   - Notebook clone branch v5 từ GitHub: KenyaWashed/adapttrms
+
+================================================================================
+                             KẾT THÚC HƯỚNG DẪN SỬ DỤNG
+================================================================================

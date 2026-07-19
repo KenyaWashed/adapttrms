@@ -1,0 +1,803 @@
+% ============================================================
+% SLIDE BÁO CÁO KHÓA LUẬN TỐT NGHIỆP
+% Đề tài: Xây dựng Mô hình Học sâu trong Lĩnh vực Tài chính
+%         thông qua các Mô hình Ngôn ngữ Lớn
+% Tác giả: Trần Mạnh Hùng (22120117) & Trần Duy Khang (22120153)
+% GVHD: TS. Nguyễn Tiến Huy
+% ============================================================
+
+\documentclass[aspectratio=169,10pt]{beamer}
+
+% ====== Encoding & Language ======
+\usepackage[utf8]{inputenc}
+\usepackage[T5]{fontenc}
+\usepackage[vietnamese]{babel}
+\usepackage{lmodern}
+
+% ====== Math & Symbols ======
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{bm}
+
+% ====== Graphics & Tables ======
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{array}
+\usepackage{colortbl}
+\usepackage{tikz}
+\usetikzlibrary{shapes.geometric, arrows.meta, positioning, calc, fit, backgrounds}
+
+% ====== Algorithm ======
+\usepackage{algorithm}
+\usepackage[noend]{algpseudocode}
+
+% ====== Symbols ======
+\usepackage{pifont}
+
+% ====== Theme & Colors ======
+\usetheme{Madrid}
+\usecolortheme{default}
+
+% Custom colors
+\definecolor{hcmusblue}{RGB}{0, 83, 159}
+\definecolor{hcmusdark}{RGB}{0, 50, 100}
+\definecolor{hcmuslight}{RGB}{200, 220, 240}
+\definecolor{accentgreen}{RGB}{0, 150, 100}
+\definecolor{accentorange}{RGB}{230, 120, 30}
+\definecolor{accentred}{RGB}{200, 50, 50}
+\definecolor{lightgray}{RGB}{240, 240, 240}
+\definecolor{darktext}{RGB}{40, 40, 40}
+\definecolor{highlightbg}{RGB}{255, 248, 220}
+
+% Apply theme colors
+\setbeamercolor{structure}{fg=hcmusblue}
+\setbeamercolor{palette primary}{bg=hcmusblue, fg=white}
+\setbeamercolor{palette secondary}{bg=hcmusdark, fg=white}
+\setbeamercolor{palette tertiary}{bg=hcmusdark, fg=white}
+\setbeamercolor{frametitle}{bg=hcmusblue!90, fg=white}
+\setbeamercolor{title}{fg=hcmusdark}
+\setbeamercolor{block title}{bg=hcmusblue, fg=white}
+\setbeamercolor{block body}{bg=hcmuslight!30}
+\setbeamercolor{block title alerted}{bg=accentred, fg=white}
+\setbeamercolor{block body alerted}{bg=accentred!10}
+\setbeamercolor{block title example}{bg=accentgreen, fg=white}
+\setbeamercolor{block body example}{bg=accentgreen!10}
+\setbeamercolor{item}{fg=hcmusblue}
+
+% Fonts
+\setbeamerfont{title}{size=\Large, series=\bfseries}
+\setbeamerfont{frametitle}{size=\large, series=\bfseries}
+
+% Section page
+\setbeamertemplate{section page}{
+    \begin{centering}
+    \vskip1cm
+    \begin{beamercolorbox}[sep=12pt,center,rounded=true,shadow=true]{palette primary}
+        \usebeamerfont{title}\insertsectionhead\par
+    \end{beamercolorbox}
+    \vskip1cm
+    \end{centering}
+}
+\AtBeginSection[]{\frame{\sectionpage}}
+
+% Navigation
+\setbeamertemplate{navigation symbols}{}
+\setbeamertemplate{footline}{
+    \leavevmode\hbox{%
+    \begin{beamercolorbox}[wd=.4\paperwidth,ht=2.5ex,dp=1.125ex,leftskip=.3cm]{palette primary}%
+        \usebeamerfont{author in head/foot}\insertshortauthor
+    \end{beamercolorbox}%
+    \begin{beamercolorbox}[wd=.4\paperwidth,ht=2.5ex,dp=1.125ex,center]{palette secondary}%
+        \usebeamerfont{title in head/foot}\insertshorttitle
+    \end{beamercolorbox}%
+    \begin{beamercolorbox}[wd=.2\paperwidth,ht=2.5ex,dp=1.125ex,rightskip=.3cm plus1fil]{palette tertiary}%
+        \usebeamerfont{date in head/foot}\hfill\insertframenumber/\inserttotalframenumber
+    \end{beamercolorbox}}%
+    \vskip0pt
+}
+
+% TOC colors
+\setbeamertemplate{section in toc}[sections numbered]
+\setbeamercolor{section in toc}{fg=hcmusblue}
+\setbeamercolor{subsection in toc}{fg=hcmusdark!70}
+
+% ====== Title Information ======
+\title[AdaptTRM -- Khóa luận TN]{Xây dựng Mô hình Học sâu trong Lĩnh vực Tài chính\\thông qua các Mô hình Ngôn ngữ Lớn}
+\subtitle{Khóa luận Tốt nghiệp -- Bộ môn Khoa học Máy tính}
+\author[Hùng \& Khang]{
+    Trần Mạnh Hùng -- 22120117 \and Trần Duy Khang -- 22120153\\[6pt]
+    \textit{GVHD: TS. Nguyễn Tiến Huy}
+}
+\institute[HCMUS]{
+    Trường Đại học Khoa học Tự nhiên\\
+    Đại học Quốc gia Thành phố Hồ Chí Minh
+}
+\date{Tháng 07/2026}
+\titlegraphic{\includegraphics[height=1.5cm]{logo-khtn.png}}
+
+% ============================================================
+\begin{document}
+
+% ==================== TRANG BÌA ====================
+\begin{frame}[plain]
+\vspace{0.5cm}
+\titlepage
+\end{frame}
+
+% ==================== MỤC LỤC ====================
+\begin{frame}{Nội dung trình bày}
+\tableofcontents
+\end{frame}
+
+% ====================================================================
+%                    CHƯƠNG 1: GIỚI THIỆU
+% ====================================================================
+\section{Giới thiệu}
+
+% --- Slide: Đặt vấn đề ---
+\begin{frame}{Đặt vấn đề}
+\begin{columns}[T]
+\column{0.55\textwidth}
+\textbf{Thách thức khi ứng dụng LLMs vào Tài chính:}
+\begin{itemize}
+    \item Thuật ngữ \& cấu trúc dữ liệu đặc thù phức tạp
+    \item Yêu cầu \textbf{suy luận số học đa bước} chính xác tuyệt đối
+    \item Hiện tượng ``ảo giác'' (hallucination) gây rủi ro tài chính
+    \item Chi phí huấn luyện LLMs chuyên ngành rất lớn
+\end{itemize}
+
+\vspace{0.3cm}
+\begin{alertblock}{Bài toán cốt lõi}
+\small Làm thế nào nâng cao \textbf{độ chính xác} \& \textbf{năng lực suy luận} của mô hình trong miền tài chính, đồng thời \textbf{tối thiểu hóa chi phí}?
+\end{alertblock}
+
+\column{0.42\textwidth}
+\textbf{Hạn chế các phương pháp hiện tại:}
+\begin{enumerate}
+    \item[$\times$] \textbf{Training from scratch:} Chi phí khổng lồ (BloombergGPT)
+    \item[$\times$] \textbf{DAPT:} Quên thảm khốc, mất khả năng tương tác
+    \item[$\times$] \textbf{Instruction FT:} Phụ thuộc nhãn thủ công đắt đỏ
+\end{enumerate}
+\end{columns}
+\end{frame}
+
+% --- Slide: Mục tiêu nghiên cứu ---
+\begin{frame}{Mục tiêu nghiên cứu}
+\begin{block}{Mục tiêu tổng quan}
+Nghiên cứu, đề xuất và triển khai phương pháp kết hợp nhằm nâng cao \textbf{độ chính xác}, \textbf{năng lực suy luận đa bước} và \textbf{khả năng tổng hợp} của mô hình học sâu trong tài chính.
+\end{block}
+
+\vspace{0.2cm}
+\begin{columns}[T]
+\column{0.32\textwidth}
+\begin{exampleblock}{\centering MT1: Dữ liệu}
+\small Chuyển đổi văn bản tài chính thô $\rightarrow$ bài tập Đọc hiểu (Reading Comprehension)
+\end{exampleblock}
+
+\column{0.32\textwidth}
+\begin{exampleblock}{\centering MT2: Kiến trúc}
+\small Thiết kế Tiny Recursive Model (TRM) -- \textbf{$\sim$7M tham số}, suy luận đệ quy
+\end{exampleblock}
+
+\column{0.32\textwidth}
+\begin{exampleblock}{\centering MT3: Đánh giá}
+\small Hệ thống đánh giá đa tác vụ trên \textbf{3 benchmark} tài chính chuẩn
+\end{exampleblock}
+\end{columns}
+\end{frame}
+
+% --- Slide: Giải pháp đề xuất ---
+\begin{frame}{Giải pháp đề xuất -- Pipeline tổng quan}
+\begin{center}
+\includegraphics[width=0.85\textwidth]{pipeline_overview.png}
+\end{center}
+
+\vspace{0.2cm}
+\begin{columns}[T]
+\column{0.32\textwidth}
+\centering
+\textcolor{hcmusblue}{\textbf{Giai đoạn 1}}\\
+\small Raw Text $\rightarrow$ Reading Comprehension\\
+{\footnotesize (Regex + Verbalizers)}
+
+\column{0.32\textwidth}
+\centering
+\textcolor{accentgreen}{\textbf{Giai đoạn 2}}\\
+\small SFT với AdaptTRM\\
+{\footnotesize (Recursive + Deep Supervision)}
+
+\column{0.32\textwidth}
+\centering
+\textcolor{accentorange}{\textbf{Giai đoạn 3}}\\
+\small Multi-Task Evaluation\\
+{\footnotesize (Choice + Completion)}
+\end{columns}
+\end{frame}
+
+% --- Slide: Câu hỏi nghiên cứu ---
+\begin{frame}{Câu hỏi nghiên cứu \& Giả thuyết}
+\textbf{Ba câu hỏi nghiên cứu (RQ):}
+\begin{enumerate}
+    \item[\textbf{RQ1:}] Chuyển hóa văn bản thô $\rightarrow$ Đọc hiểu có hiệu quả hơn DAPT truyền thống, đồng thời bảo toàn năng lực tương tác?
+    \item[\textbf{RQ2:}] TRM ($\sim$7M params) có thể đạt hiệu năng \textbf{cạnh tranh} với LLMs hàng tỷ tham số trên các tác vụ tài chính?
+    \item[\textbf{RQ3:}] MoA, Numerical Projector, Deep Supervision đóng góp cụ thể thế nào vào hiệu năng từng loại tác vụ?
+\end{enumerate}
+
+\vspace{0.3cm}
+\begin{block}{Giả thuyết khoa học}
+Sự kết hợp \textbf{(i)} kỹ nghệ dữ liệu qua Đọc hiểu + \textbf{(ii)} kiến trúc suy luận đệ quy sẽ vượt trội so với dùng riêng lẻ. Cơ chế đệ quy + Giám sát Sâu cho phép mô hình siêu nhỏ thực hiện suy luận đa bước \textbf{không tăng số tham số}.
+\end{block}
+\end{frame}
+
+% ====================================================================
+%                CHƯƠNG 2: KHẢO SÁT HIỆN TRẠNG
+% ====================================================================
+\section{Khảo sát hiện trạng}
+
+% --- Slide: LLMs và Thích ứng miền ---
+\begin{frame}{LLMs và bài toán Thích ứng Miền (Domain Adaptation)}
+\begin{columns}[T]
+\column{0.55\textwidth}
+\textbf{Các hướng tiếp cận chính:}
+\begin{enumerate}
+    \item \textbf{Training from scratch} -- Rất tốn kém\\
+    {\small \textit{VD: BloombergGPT (Wu et al., 2023)}}
+    \item \textbf{Instruction Fine-tuning} -- Cần nhãn thủ công\\
+    {\small \textit{(Singhal et al., 2022; Han et al., 2023)}}
+    \item \textbf{RAG} -- Không nâng cấp nội tại\\
+    {\small \textit{(Li et al., 2023; Cui et al., 2023)}}
+    \item \textbf{DAPT} -- Quên thảm khốc\\
+    {\small Mất khả năng prompting \& instruction-following}
+\end{enumerate}
+
+\column{0.42\textwidth}
+\includegraphics[width=\textwidth]{domain_adaptation.png}
+\end{columns}
+
+\vspace{0.2cm}
+\begin{alertblock}{Khoảng trống nghiên cứu}
+\small DAPT rẻ nhưng mất tương tác $\Rightarrow$ Cần \textbf{Thích ứng qua Đọc hiểu} để nạp kiến thức mà giữ prompting
+\end{alertblock}
+\end{frame}
+
+% --- Slide: Đọc hiểu ---
+\begin{frame}{Thích ứng qua Đọc hiểu (Cheng et al., 2024)}
+\begin{center}
+\includegraphics[width=0.75\textwidth]{reading_comprehension.png}
+\end{center}
+
+\vspace{0.2cm}
+\textbf{6 loại tác vụ được khai phá tự động bằng Regex:}
+\begin{columns}[T]
+\column{0.5\textwidth}
+\begin{itemize}
+    \item Suy luận ngôn ngữ tự nhiên (NLI)
+    \item Suy luận nhân--quả (Common Reasoning)
+    \item Phát hiện câu diễn giải (Paraphrase)
+\end{itemize}
+\column{0.5\textwidth}
+\begin{itemize}
+    \item Sinh câu từ từ vựng (Word-to-Text)
+    \item Tóm tắt văn bản (Summarization)
+    \item Hoàn thành văn bản (Text Completion)
+\end{itemize}
+\end{columns}
+\end{frame}
+
+% --- Slide: Suy luận đệ quy ---
+\begin{frame}{Suy luận Đệ quy \& Giám sát Sâu}
+\begin{columns}[T]
+\column{0.55\textwidth}
+\textbf{Vấn đề:} LLMs sinh văn bản \textbf{một lượt} (single-pass) $\Rightarrow$ sai sót tích lũy
+
+\vspace{0.3cm}
+\textbf{Giải pháp -- Recursive Reasoning:}
+\begin{itemize}
+    \item Duy trì 2 trạng thái: $\mathbf{z}$ (suy luận ẩn) và $\mathbf{y}$ (dự đoán nháp)
+    \item Lặp lại qua \textit{cùng một} Transformer block
+    \item Tự sửa lỗi (self-correction) qua nhiều vòng
+\end{itemize}
+
+\vspace{0.2cm}
+\begin{equation*}
+\mathbf{z} \leftarrow \text{Net}(\mathbf{x}, \mathbf{y}, \mathbf{z}), \quad \mathbf{y} \leftarrow \text{Net}(\mathbf{y}, \mathbf{z})
+\end{equation*}
+
+\column{0.42\textwidth}
+\includegraphics[width=\textwidth]{recursive_mechanism.png}
+\end{columns}
+
+\vspace{0.2cm}
+\textbf{Deep Supervision + \texttt{detach()}:} Giám sát tại mỗi bước, ngắt đồ thị tính toán $\Rightarrow$ \textbf{tiết kiệm bộ nhớ}, chống bùng nổ gradient
+\end{frame}
+
+% --- Slide: TRM vs các phương pháp khác ---
+\begin{frame}{So sánh các phương pháp cải thiện suy luận}
+\begin{table}[h]
+\centering
+\small
+\begin{tabular}{l c c c}
+\toprule
+\textbf{Phương pháp} & \textbf{Chi phí huấn luyện} & \textbf{Tham số} & \textbf{Tự sửa lỗi} \\
+\midrule
+Chain-of-Thought (CoT) & Cao (cần dữ liệu CoT) & Hàng tỷ & Không \\
+HRM (Wang et al.) & Cao (2 mạng riêng) & Lớn & Có \\
+\rowcolor{accentgreen!15}
+\textbf{TRM (đề xuất)} & \textbf{Thấp (1 mạng chia sẻ)} & \textbf{$\sim$7M} & \textbf{Có} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\vspace{0.3cm}
+\begin{block}{Đóng góp của luận văn}
+\textbf{Phương pháp lai (Hybrid):} Đọc hiểu (nạp kiến thức) + TRM (suy luận đệ quy) $\Rightarrow$ Giải quyết đồng thời bảo toàn tương tác \& nâng cao logic, chi phí tối thiểu
+\end{block}
+\end{frame}
+
+% ====================================================================
+%              CHƯƠNG 3: PHƯƠNG PHÁP ĐỀ XUẤT
+% ====================================================================
+\section{Phương pháp đề xuất}
+
+% --- Slide: Kiến trúc tổng quan ---
+\begin{frame}{Kiến trúc AdaptTRM -- Tổng quan}
+\begin{center}
+\includegraphics[width=0.88\textwidth]{trm_arch.png}
+\end{center}
+\vspace{-0.2cm}
+{\small \textit{Hình: Kiến trúc và pipeline huấn luyện Adapting Tiny Recursive Model (AdaptTRM).}}
+\end{frame}
+
+% --- Slide: Luồng xử lý ---
+\begin{frame}{Luồng xử lý từ Input đến Output}
+\begin{enumerate}
+    \item \textcolor{hcmusblue}{\textbf{Input Layer:}} Token Embedding + Position Embedding $\rightarrow$ biểu diễn $\mathbf{x}$\\
+    {\small Các giá trị số $\rightarrow$ \textbf{Numerical Projector} $\rightarrow$ $\mathbf{n}$}
+    
+    \item \textcolor{accentorange}{\textbf{State Initialization:}} Khởi tạo $\mathbf{z}_0$ (working memory) và $\mathbf{y}_0$ (draft prediction)
+    
+    \item \textcolor{accentred}{\textbf{Recursive Processing:}}
+    \begin{itemize}
+        \item[$\circ$] Cập nhật $\mathbf{z}$: $m$ vòng lặp ẩn (latent recursion)
+        \item[$\circ$] Cập nhật $\mathbf{y}$: 1 bước dựa trên $\mathbf{z}$ đã tinh chỉnh
+        \item[$\circ$] Lặp lại $n$ lần (Deep Supervision cycles)
+        \item[$\circ$] \textbf{Tổng:} $M = n \times (m+1)$ lần qua Transformer
+    \end{itemize}
+    
+    \item \textcolor{accentgreen}{\textbf{Output Layer:}} Linear Head (chia sẻ trọng số với Embedding) $\rightarrow$ phân phối xác suất từ vựng
+\end{enumerate}
+
+\vspace{0.2cm}
+\begin{center}
+\colorbox{highlightbg}{\small \textit{``Thay vì xếp hàng chục lớp, ta dùng vài lớp nhưng lặp nhiều lần để mô hình tự đào sâu suy nghĩ''}}
+\end{center}
+\end{frame}
+
+% --- Slide: Các thành phần cốt lõi ---
+\begin{frame}{Các thành phần cốt lõi trong Transformer Block}
+\begin{columns}[T]
+\column{0.45\textwidth}
+\includegraphics[width=\textwidth]{transformer_block.png}
+
+\column{0.52\textwidth}
+\begin{itemize}
+    \item \textbf{RMSNorm} (Pre-Norm): Chuẩn hóa ổn định, bỏ bước tính trung bình
+    \begin{equation*}
+    \text{RMSNorm}(\mathbf{x}) = \frac{\mathbf{x}}{\sqrt{\frac{1}{d}\sum x_i^2 + \epsilon}} \odot \boldsymbol{\gamma}
+    \end{equation*}
+    
+    \item \textbf{RoPE}: Mã hóa vị trí xoay -- tổng quát hóa tốt hơn trên chuỗi dài
+    
+    \item \textbf{SwiGLU FFN}: Kích hoạt mượt + cổng tuyến tính
+    \begin{equation*}
+    \text{SwiGLU}(\mathbf{x}) = \mathbf{W}_2(\text{SiLU}(\mathbf{W}_1\mathbf{x}) \odot \mathbf{W}_3\mathbf{x})
+    \end{equation*}
+    
+    \item \textbf{DeepNorm}: $\alpha = (2N)^{1/4}$, $\beta = (2N)^{-1/4}$
+    
+    \item \textbf{LayerDrop}: Bỏ lớp ngẫu nhiên ($p_{\max}=0.15$)
+\end{itemize}
+\end{columns}
+\end{frame}
+
+% --- Slide: MoA ---
+\begin{frame}{Mixture-of-Adapters (MoA) \& Numerical Modules}
+\begin{columns}[T]
+\column{0.48\textwidth}
+\begin{block}{Mixture-of-Adapters (MoA)}
+\small
+\begin{itemize}
+    \item $E=4$ chuyên gia adapter, kiến trúc bottleneck:
+    \begin{equation*}
+    \text{Expert}_e(\mathbf{x}) = \mathbf{W}_e^{\uparrow}(\text{SiLU}(\mathbf{W}_e^{\downarrow}\mathbf{x}))
+    \end{equation*}
+    \item Bộ định tuyến softmax:
+    \begin{equation*}
+    \text{MoA}(\mathbf{x}) = \sum_{e=1}^{E} w_e \cdot \text{Expert}_e(\mathbf{x})
+    \end{equation*}
+    \item Chèn mỗi $k=2$ lớp, $s_{\text{adapter}}$ khởi tạo $=0$
+\end{itemize}
+\end{block}
+
+\column{0.48\textwidth}
+\begin{block}{Numerical Projector \& Fusion}
+\small
+\begin{itemize}
+    \item \textbf{Projector:} Số vô hướng $\rightarrow$ vector $d$ chiều
+    \begin{equation*}
+    \text{NP}(\mathbf{v}) = \text{MLP}(\mathbf{v}) \odot \sigma(\mathbf{W}_g \text{MLP}(\mathbf{v}))
+    \end{equation*}
+    \item \textbf{Fusion:} Kết hợp $\mathbf{n}$ vào $\mathbf{z}$ qua cổng sigmoid
+    \begin{equation*}
+    \text{NF}(\mathbf{z},\mathbf{n}) = \mathbf{z} + \sigma(\mathbf{W}'_g\mathbf{z}) \odot \text{MLP}([\mathbf{z};\mathbf{n}])
+    \end{equation*}
+    \item Giá trị \% chia 100, chuẩn hóa bằng $\tanh(v/1000)$
+\end{itemize}
+\end{block}
+\end{columns}
+\end{frame}
+
+% --- Slide: Cơ chế đệ quy chi tiết ---
+\begin{frame}{Cơ chế Suy luận Đệ quy -- Chi tiết}
+\begin{columns}[T]
+\column{0.48\textwidth}
+\begin{block}{Thuật toán LatentRecursion}
+\small
+\begin{enumerate}
+    \item \textbf{Cập nhật $\mathbf{z}$ ($R=3$ lần):}
+    \begin{itemize}
+        \item Ghép $[\mathbf{x}; \mathbf{y}; \mathbf{z}]$ $\rightarrow$ chiếu $3d \rightarrow d$
+        \item $\mathbf{z} \leftarrow \mathbf{z} + \frac{1}{\sqrt{R}} \cdot f_\theta(\mathbf{c})$
+        \item NumericalFusion($\mathbf{z}$, $\mathbf{n}$)
+    \end{itemize}
+    \item \textbf{Cập nhật $\mathbf{y}$:}
+    \begin{itemize}
+        \item Ghép $[\mathbf{y}; \mathbf{z}]$ $\rightarrow$ chiếu $2d \rightarrow d$
+        \item $\mathbf{y} \leftarrow f_\theta(\mathbf{c}')$ (cùng mạng $f_\theta$)
+    \end{itemize}
+\end{enumerate}
+\end{block}
+
+\column{0.48\textwidth}
+\textbf{Điểm then chốt:}
+\begin{itemize}
+    \item[\checkmark] \textbf{Weight Sharing:} Một mạng duy nhất cho cả $\mathbf{z}$ và $\mathbf{y}$ $\Rightarrow$ $\sim$7M params
+    \item[\checkmark] \textbf{Gate:} $g = 1/\sqrt{R}$ kiểm soát phương sai (Xavier)
+    \item[\checkmark] \textbf{Số học trong vòng lặp:} NumericalFusion bên trong vòng lặp $\mathbf{z}$
+\end{itemize}
+
+\vspace{0.3cm}
+\begin{alertblock}{Key Insight}
+\small \textit{``One network is better than two''} -- Giảm 50\% tham số so với HRM, chống overfitting
+\end{alertblock}
+\end{columns}
+\end{frame}
+
+% --- Slide: Deep Supervision ---
+\begin{frame}{Giám sát Sâu (Deep Supervision) \& Huấn luyện}
+\textbf{Forward pass huấn luyện:} $S=3$ bước giám sát, mỗi bước có $C=3$ chu kỳ cải thiện
+
+\begin{columns}[T]
+\column{0.48\textwidth}
+\begin{block}{Chiến lược tiết kiệm bộ nhớ}
+\small
+\begin{itemize}
+    \item $C-1$ chu kỳ đầu: chạy \texttt{no\_grad()} (miễn phí bộ nhớ)
+    \item Chu kỳ cuối: \textbf{có} tính gradient
+    \item Sau mỗi bước: \texttt{y.detach()}, \texttt{z.detach()}
+    \item Chỉ $1/C$ phép tính cần lưu computation graph
+\end{itemize}
+\end{block}
+
+\column{0.48\textwidth}
+\textbf{Hàm mất mát tổng hợp:}
+\begin{equation*}
+\mathcal{L}^{(s)} = \mathcal{L}_{\text{CE}}^{(s)} + 0.1 \cdot \mathcal{L}_{\text{halt}}^{(s)}
+\end{equation*}
+\begin{equation*}
+\mathcal{L}_{\text{total}} = \frac{1}{S}\sum_{s=1}^{S} \mathcal{L}^{(s)}
+\end{equation*}
+
+\small
+\begin{itemize}
+    \item $\mathcal{L}_{\text{CE}}$: Answer-only cross-entropy
+    \item $\mathcal{L}_{\text{halt}}$: BCE -- tín hiệu dừng sớm
+\end{itemize}
+\end{columns}
+
+\vspace{0.2cm}
+\textbf{Chiến lược tối ưu:} AdamW ($\eta=1.5\times10^{-4}$, WD$=0.01$) + Cosine Warmup (300 bước) + Gradient Clipping ($\leq 1.0$) + FP16 + Early Stopping
+\end{frame}
+
+% --- Slide: Giai đoạn 1 chi tiết ---
+\begin{frame}{Giai đoạn 1: Chuyển đổi Văn bản Thô $\rightarrow$ Đọc hiểu}
+\begin{columns}[T]
+\column{0.48\textwidth}
+\textbf{Quy trình (\texttt{raw2read.py}):}
+\begin{enumerate}
+    \item \textbf{Phân đoạn:} pySBD tách câu
+    \item \textbf{Khai phá:} 6 loại tác vụ bằng Regex
+    \item \textbf{Định dạng:} Context + Question + Answer
+    \item \textbf{Song song:} \texttt{process\_map}, chunk 8192
+\end{enumerate}
+
+\column{0.48\textwidth}
+\begin{exampleblock}{Ví dụ chuyển đổi}
+\small
+\textbf{Input:} \textit{``Apple reported a revenue of \$89.6B for Q2 2021, driven by strong iPhone sales.''}\\[4pt]
+\textbf{Output:}\\
+\textit{Context:} [Đoạn văn trên]\\
+\textit{Question:} ``What drove the revenue growth?''\\
+\textit{Answer:} ``strong iPhone sales''
+\end{exampleblock}
+\end{columns}
+\end{frame}
+
+% --- Slide: Siêu tham số ---
+\begin{frame}{Cấu hình Siêu tham số}
+\begin{columns}[T]
+\column{0.48\textwidth}
+\begin{table}[h]
+\centering
+\footnotesize
+\begin{tabular}{l c}
+\toprule
+\textbf{Tham số} & \textbf{Giá trị} \\
+\midrule
+$d$ (dim) & 384 \\
+$n_h$ (n\_heads) & 6 \\
+$n_L$ (n\_layers) & 3 ($N_{\text{eff}}=6$) \\
+$R$ (latent recursions) & 3 \\
+$C$ (improvement cycles) & 3 \\
+$S$ (supervision steps) & 3 \\
+$V$ (vocab\_size) & 50,000 \\
+max\_length & 1024 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\column{0.48\textwidth}
+\begin{table}[h]
+\centering
+\footnotesize
+\begin{tabular}{l c}
+\toprule
+\textbf{Tham số} & \textbf{Giá trị} \\
+\midrule
+batch\_size & 4 \\
+learning\_rate & $1.5 \times 10^{-4}$ \\
+weight\_decay & 0.01 \\
+grad\_clip & 1.0 \\
+warmup\_steps & 300 \\
+dropout & 0.1 \\
+precision & FP16 \\
+Tokenizer & GPT-2 \\
+\bottomrule
+\end{tabular}
+\end{table}
+\end{columns}
+
+\vspace{0.2cm}
+\begin{center}
+\textbf{Tổng tham số:} $\sim$7 triệu \quad|\quad \textbf{Độ sâu hiệu dụng:} $M = S \times C \times (R+1) = 3 \times 3 \times 4 = 36$ lần qua Transformer
+\end{center}
+\end{frame}
+
+% ====================================================================
+%              CHƯƠNG 4: KẾT QUẢ THỰC NGHIỆM
+% ====================================================================
+\section{Kết quả thực nghiệm}
+
+% --- Slide: Môi trường ---
+\begin{frame}{Môi trường thí nghiệm}
+\begin{columns}[T]
+\column{0.48\textwidth}
+\begin{block}{Phần cứng (Kaggle)}
+\begin{itemize}
+    \item \textbf{GPU:} $2\times$ NVIDIA Tesla T4 (32 GB VRAM)
+    \item \textbf{RAM:} 13 GB
+    \item \textbf{CPU:} Intel Xeon (2 vCPU)
+    \item \textbf{Storage:} 73 GB
+    \item \textbf{Model Parallel:} Enabled
+\end{itemize}
+\end{block}
+
+\column{0.48\textwidth}
+\begin{block}{Phần mềm}
+\begin{itemize}
+    \item Python 3.10+ / PyTorch 2.x
+    \item HuggingFace Transformers \& Datasets
+    \item HuggingFace Accelerate (FP16)
+    \item Hydra config management
+    \item scikit-learn, nereval
+\end{itemize}
+\end{block}
+\end{columns}
+
+\vspace{0.3cm}
+\begin{block}{Dữ liệu (\texttt{AdaptLLM/finance-tasks})}
+\footnotesize
+\begin{tabular}{l l l l}
+\toprule
+\textbf{Tác vụ} & \textbf{Loại} & \textbf{Số lớp} & \textbf{Độ đo} \\
+\midrule
+FPB (Financial Phrase Bank) & Phân loại cảm xúc & 3 & Weighted F1 \\
+FiQA\_SA & Phân loại cảm xúc & 3 & Weighted F1 \\
+Headline & Phân loại tiêu đề & 2 $\times$ 9 & Avg Weighted F1 \\
+\bottomrule
+\end{tabular}
+\end{block}
+\end{frame}
+
+% --- Slide: Kết quả chính ---
+\begin{frame}{Kết quả tổng hợp}
+\begin{table}[h]
+\centering
+\small
+\begin{tabular}{l c c c}
+\toprule
+\textbf{Mô hình / Phiên bản} & \textbf{FPB (\%)} & \textbf{FiQA\_SA (\%)} & \textbf{Headline (\%)} \\
+\midrule
+\multicolumn{4}{c}{\textit{Nhóm Benchmark (LLMs -- hàng tỷ tham số)}} \\
+\midrule
+LLaMA 7B & 55.9 & 69.2 & 77.7 \\
+AdaptLLM 7B & 62.5 & 72.1 & 81.4 \\
+MobiLlama 1B & 40.99 & 56.1 & 66.6 \\
+\midrule
+\multicolumn{4}{c}{\textit{Nhóm Thử nghiệm Khám phá}} \\
+\midrule
+AdaptTRM (26M) & 12.1 & 47.9 & -- \\
+Width Scaling & \textbf{44.1} & 0.97 & 59.9 \\
+Depth Scaling (160M) & 24.3 & 18.6 & 60.7 \\
+\midrule
+\multicolumn{4}{c}{\textit{Nhóm Đề xuất (Tiny Models)}} \\
+\midrule
+Baseline v5 (nhỏ) & 13.2 & 47.9 & 23.5 \\
+\rowcolor{accentgreen!15}
+\textbf{AdaptTRM v6 (đề xuất)} & 11.8 & \textbf{48.2} & \textbf{62.6} \\
+\bottomrule
+\end{tabular}
+\end{table}
+\end{frame}
+
+% --- Slide: Biểu đồ so sánh ---
+\begin{frame}{So sánh trực quan}
+\begin{center}
+\includegraphics[width=0.75\textwidth]{results_comparison.png}
+\end{center}
+\vspace{-0.2cm}
+\begin{center}
+{\small \textit{So sánh hiệu năng (F1 \%) giữa các mô hình trên 3 tác vụ tài chính}}
+\end{center}
+\end{frame}
+
+% --- Slide: Phân tích kết quả ---
+\begin{frame}{Phân tích kết quả}
+\begin{columns}[T]
+\column{0.48\textwidth}
+\begin{exampleblock}{Điểm mạnh}
+\begin{itemize}
+    \item[\checkmark] \textbf{v6 $\gg$ v5:} Headline $23.5\% \rightarrow 62.6\%$ ($+166\%$)
+    \item[\checkmark] \textbf{FiQA\_SA:} 48.2\% -- vượt baseline v5
+    \item[\checkmark] \textbf{Headline:} Tiệm cận MobiLlama 1B (62.6\% vs 66.6\%) dù ít hơn $\sim$\textbf{140x} tham số
+    \item[\checkmark] Cơ chế đệ quy + MoA giúp phân loại đa lớp hiệu quả
+\end{itemize}
+\end{exampleblock}
+
+\column{0.48\textwidth}
+\begin{alertblock}{Hạn chế}
+\begin{itemize}
+    \item[$\times$] \textbf{FPB:} 11.8\% -- ``prediction collapse'' do mất cân bằng lớp nghiêm trọng
+    \item[$\times$] Multi-task gradient xung đột trên FPB
+    \item[$\times$] Mô hình nhỏ chưa đủ vocab capacity cho tác vụ sinh văn bản tự do
+\end{itemize}
+\end{alertblock}
+\end{columns}
+
+\vspace{0.2cm}
+\begin{block}{Trả lời RQ2}
+\small Mô hình $\sim$7M tham số đạt hiệu năng \textbf{cạnh tranh} trên classification tasks, tiệm cận LLMs 1B params trên Headline, xác nhận tính khả thi của suy luận đệ quy siêu nhỏ.
+\end{block}
+\end{frame}
+
+% ====================================================================
+%              CHƯƠNG 5: KẾT LUẬN
+% ====================================================================
+\section{Kết luận \& Hướng phát triển}
+
+% --- Slide: Kết luận ---
+\begin{frame}{Kết luận}
+\begin{block}{Kết quả đạt được}
+\begin{itemize}
+    \item[\checkmark] Pipeline end-to-end hoàn chỉnh: Raw Text $\rightarrow$ Reading Comprehension $\rightarrow$ SFT $\rightarrow$ Evaluation
+    \item[\checkmark] Kiến trúc AdaptTRM ($\sim$7M params) với suy luận đệ quy + giám sát sâu
+    \item[\checkmark] Hiệu năng cạnh tranh: FiQA\_SA 48.2\%, Headline 62.6\% (tiệm cận MobiLlama 1B)
+    \item[\checkmark] \textbf{Lợi thế cốt lõi:} Tiết kiệm $>99\%$ tham số so với LLMs truyền thống
+\end{itemize}
+\end{block}
+
+\vspace{0.2cm}
+\begin{alertblock}{Hạn chế}
+\begin{itemize}
+    \item Khả năng sinh chuỗi chính xác hạn chế (NER, ConvFinQA)
+    \item Xung đột gradient khi học đa nhiệm (FPB collapse)
+    \item Vocab capacity không đủ cho các tác vụ sinh văn bản dài
+\end{itemize}
+\end{alertblock}
+\end{frame}
+
+% --- Slide: Hướng phát triển ---
+\begin{frame}{Hướng phát triển tương lai}
+\begin{columns}[T]
+\column{0.48\textwidth}
+\begin{exampleblock}{1. Tool-Use / Agentic AI}
+\small Huấn luyện TRM làm \textbf{tác tử} (agent) sinh lệnh gọi hàm API $\rightarrow$ máy tính bên ngoài xử lý tính toán $\Rightarrow$ giải quyết ConvFinQA
+\end{exampleblock}
+
+\begin{exampleblock}{2. Tích hợp RAG}
+\small Truy xuất tri thức tài chính thời gian thực $\Rightarrow$ giảm gánh nặng ghi nhớ, cải thiện NER
+\end{exampleblock}
+
+\column{0.48\textwidth}
+\begin{exampleblock}{3. Dynamic Routing MoA}
+\small Cơ chế định tuyến phức tạp hơn $\Rightarrow$ phân luồng gradient hiệu quả, giảm xung đột đa nhiệm
+\end{exampleblock}
+
+\begin{exampleblock}{4. Kỹ thuật nâng cao}
+\small Curriculum learning, Focal loss, Task-specific loss weighting $\Rightarrow$ xử lý mất cân bằng lớp
+\end{exampleblock}
+\end{columns}
+
+\vspace{0.3cm}
+\begin{center}
+\colorbox{hcmuslight}{\parbox{0.85\textwidth}{\centering
+\textit{``Nền móng vững chắc cho thế hệ mô hình ngôn ngữ chuyên biệt:\\
+\textbf{nhỏ gọn, hiệu quả cao, chi phí thấp, giải trình logic rõ ràng}''}
+}}
+\end{center}
+\end{frame}
+
+% --- Slide: Đóng góp ---
+\begin{frame}{Tóm tắt Đóng góp}
+\begin{enumerate}
+    \item \textcolor{hcmusblue}{\textbf{Phương pháp luận kết hợp tiên phong:}} Pipeline AdaptLLM + TRM -- bảo toàn tương tác \& nâng cao suy luận
+    
+    \vspace{0.2cm}
+    \item \textcolor{accentgreen}{\textbf{Cải tiến kiến trúc:}} TinyRecursiveModel chuyên biệt cho tài chính với MoA, Numerical Projector/Fusion, DeepNorm, LayerDrop
+    
+    \vspace{0.2cm}
+    \item \textcolor{accentorange}{\textbf{Hệ thống end-to-end:}} Từ tiền xử lý $\rightarrow$ huấn luyện $\rightarrow$ đánh giá, mã nguồn mở hoàn chỉnh
+    
+    \vspace{0.2cm}
+    \item \textcolor{accentred}{\textbf{Kết quả thực nghiệm:}} Chứng minh TRM $\sim$7M tham số đạt hiệu năng cạnh tranh, mở hướng nghiên cứu thay thế LLMs khổng lồ bằng mô hình đệ quy chuyên biệt
+\end{enumerate}
+
+\vspace{0.3cm}
+\begin{center}
+\textbf{Mã nguồn:} \url{https://github.com/KenyaWashed/adapttrms}
+\end{center}
+\end{frame}
+
+% ==================== SLIDE CẢM ƠN ====================
+\begin{frame}[plain]
+\begin{center}
+\vspace{1.5cm}
+{\Huge \textcolor{hcmusblue}{\textbf{Cảm ơn Quý Thầy/Cô\\đã lắng nghe!}}}
+
+\vspace{1cm}
+{\large \textcolor{hcmusdark}{Nhóm sẵn sàng giải đáp mọi câu hỏi}}
+
+\vspace{1cm}
+\rule{0.5\textwidth}{0.5pt}
+
+\vspace{0.5cm}
+{\small
+Trần Mạnh Hùng -- 22120117 \quad \& \quad Trần Duy Khang -- 22120153\\[4pt]
+GVHD: TS. Nguyễn Tiến Huy\\[4pt]
+Trường Đại học Khoa học Tự nhiên -- ĐHQG TP.HCM\\[4pt]
+Tháng 07/2026
+}
+\end{center}
+\end{frame}
+
+\end{document}
