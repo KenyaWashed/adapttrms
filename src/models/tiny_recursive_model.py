@@ -243,21 +243,28 @@ class TinyRecursiveModel(nn.Module):
         1. Update z n times given (x, y, z)
         2. Update y once given (y, z)
         """
+        import torch.utils.checkpoint as checkpoint
+
         # Latent reasoning: update z n times
         for _ in range(self.n_latent_recursions):
             combined = self.combine_xyz(torch.cat([x, y, z], dim=-1))
-            z = self.net(combined)
+            if self.use_checkpoint and combined.requires_grad:
+                z = checkpoint.checkpoint(self.net, combined, use_reentrant=False)
+            else:
+                z = self.net(combined)
 
         # Refine prediction: update y given (y, z)
         combined_yz = self.combine_yz(torch.cat([y, z], dim=-1))
-        y = self.net(combined_yz)
+        if self.use_checkpoint and combined_yz.requires_grad:
+            y = checkpoint.checkpoint(self.net, combined_yz, use_reentrant=False)
+        else:
+            y = self.net(combined_yz)
 
         return y, z
 
     def deep_recursion(self, x, y, z, use_grad=True):
         """
         Deep recursion with T improvement cycles.
-        First T-1 cycles without gradients, last cycle with gradients.
         """
         if not use_grad:
             # All cycles without gradients (inference)
@@ -266,13 +273,9 @@ class TinyRecursiveModel(nn.Module):
                     y, z = self.latent_recursion(x, y, z)
             return y.detach(), z.detach()
 
-        # T-1 cycles without gradients
-        with torch.no_grad():
-            for _ in range(self.n_improvement_cycles - 1):
-                y, z = self.latent_recursion(x, y, z)
-
-        # Last cycle with gradients
-        y, z = self.latent_recursion(x, y, z)
+        # All cycles WITH gradients to allow full reasoning chain to be learned
+        for _ in range(self.n_improvement_cycles):
+            y, z = self.latent_recursion(x, y, z)
 
         return y.detach(), z.detach(), self.output_head(y), self.halt_head(y.mean(dim=1))
 
