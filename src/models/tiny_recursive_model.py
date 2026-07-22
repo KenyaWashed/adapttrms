@@ -110,19 +110,55 @@ class CausalSelfAttention(nn.Module):
         return self.resid_dropout(self.proj(y))
 
 
+class MoA(nn.Module):
+    """Mixture of Adapters"""
+    def __init__(self, dim, num_experts=4, reduction_factor=4, dropout=0.0):
+        super().__init__()
+        self.num_experts = num_experts
+        bottleneck_dim = dim // reduction_factor
+        
+        self.router = nn.Linear(dim, num_experts, bias=False)
+        
+        self.experts = nn.ModuleList([
+            SwiGLU(dim, bottleneck_dim, dropout=dropout)
+            for _ in range(num_experts)
+        ])
+        
+        self.dropout = nn.Dropout(dropout) if dropout > 0.0 else nn.Identity()
+
+    def forward(self, x):
+        router_logits = self.router(x)
+        routing_weights = F.softmax(router_logits, dim=-1)
+        
+        out = torch.zeros_like(x)
+        for i, expert in enumerate(self.experts):
+            expert_out = self.dropout(expert(x))
+            out = out + routing_weights[..., i:i+1] * expert_out
+            
+        return out
+
+
 class TransformerBlock(nn.Module):
     """Single transformer block with pre-norm"""
-    def __init__(self, dim, n_heads, mlp_ratio=4, max_seq_len=512, dropout=0.0):
+    def __init__(self, dim, n_heads, mlp_ratio=4, max_seq_len=512, dropout=0.0, use_task_adapter=False, adapter_dropout=0.0):
         super().__init__()
         self.norm1 = RMSNorm(dim)
         self.attn = CausalSelfAttention(dim, n_heads, max_seq_len, dropout=dropout)
         self.norm2 = RMSNorm(dim)
         self.mlp = SwiGLU(dim, dim * mlp_ratio, dropout=dropout)
         self.dropout = nn.Dropout(dropout) if dropout and dropout > 0.0 else nn.Identity()
+        
+        if use_task_adapter:
+            self.moa = MoA(dim, num_experts=4, reduction_factor=4, dropout=adapter_dropout)
+            self.s_adapter = nn.Parameter(torch.zeros(1))
+        else:
+            self.moa = None
 
     def forward(self, x):
         x = x + self.dropout(self.attn(self.norm1(x)))
         x = x + self.dropout(self.mlp(self.norm2(x)))
+        if self.moa is not None:
+            x = x + self.s_adapter * self.moa(x)
         return x
 
 
@@ -135,11 +171,15 @@ class TinyRecursiveNetwork(nn.Module):
     The core tiny network used in TRM.
     Only 2 layers as per the paper's finding that smaller is better.
     """
-    def __init__(self, dim, n_heads=8, n_layers=2, mlp_ratio=4, max_seq_len=512, dropout=0.0):
+    def __init__(self, dim, n_heads=8, n_layers=2, mlp_ratio=4, max_seq_len=512, dropout=0.0, use_task_adapter=False, adapter_dropout=0.0):
         super().__init__()
         self.layers = nn.ModuleList([
-            TransformerBlock(dim, n_heads, mlp_ratio, max_seq_len, dropout=dropout)
-            for _ in range(n_layers)
+            TransformerBlock(
+                dim, n_heads, mlp_ratio, max_seq_len, dropout=dropout,
+                use_task_adapter=(use_task_adapter and (i % 2 == 0)),
+                adapter_dropout=adapter_dropout
+            )
+            for i in range(n_layers)
         ])
         self.norm = RMSNorm(dim)
 
@@ -178,6 +218,10 @@ class TinyRecursiveModel(nn.Module):
         dropout=0.0,
         tie_embeddings=False,
         use_checkpoint=False,
+        use_task_adapter=False,
+        adapter_dropout=0.0,
+        use_less_is_more=False,
+        **kwargs,
     ):
         super().__init__()
         self.dim = dim
@@ -192,7 +236,10 @@ class TinyRecursiveModel(nn.Module):
         self.emb_dropout = nn.Dropout(dropout) if dropout and dropout > 0.0 else nn.Identity()
 
         # Single tiny network (key insight: one network is better than two)
-        self.net = TinyRecursiveNetwork(dim, n_heads, n_layers, mlp_ratio, max_seq_len, dropout=dropout)
+        self.net = TinyRecursiveNetwork(
+            dim, n_heads, n_layers, mlp_ratio, max_seq_len, dropout=dropout,
+            use_task_adapter=use_task_adapter, adapter_dropout=adapter_dropout
+        )
 
         # Projection layers for combining x, y, z
         self.combine_xyz = nn.Linear(dim * 3, dim, bias=False)
