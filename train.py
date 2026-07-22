@@ -55,14 +55,14 @@ def compute_loss(model, batch, vocab_size: int, n_supervision_steps: int = 2) ->
     """
     Run model forward with deep supervision and compute cross-entropy loss
     only on non-ignored label positions (answer tokens).
-
-    The TinyRecursiveModel.forward() signature expects `targets` for training.
     """
     input_ids = batch["input_ids"]
     attention_mask = batch["attention_mask"]
     labels = batch["labels"]
+    task_type_id = batch.get("task_type_id", 0)
+    if isinstance(task_type_id, torch.Tensor):
+        task_type_id = int(task_type_id.item())
 
-    # Clamp labels to valid range (keep -100 ignore tokens)
     valid_mask = labels != -100
     labels_clamped = labels.clone()
     labels_clamped[valid_mask] = labels_clamped[valid_mask].clamp(0, vocab_size - 1)
@@ -72,6 +72,7 @@ def compute_loss(model, batch, vocab_size: int, n_supervision_steps: int = 2) ->
         attention_mask=attention_mask,
         targets=labels_clamped,
         n_supervision_steps=n_supervision_steps,
+        task_type_id=task_type_id,
     )
     return loss
 
@@ -146,14 +147,44 @@ def main(cfg: DictConfig) -> None:
     def _collate(batch):
         return collate_fn(batch, pad_token_id=pad_token_id)
 
-    train_loader = DataLoader(
-        train_dataset,
-        batch_size=cfg.batch_size,
-        shuffle=True,
-        num_workers=cfg.get("num_workers", 0),
-        collate_fn=_collate,
-        pin_memory=True,
-    )
+    # [v8 FIX 4] WeightedRandomSampler: up-weight completion tasks (NER, ConvFinQA)
+    # to prevent Headline (20k samples) from dominating gradient signal.
+    # Weight per sample = total_samples / task_size  (inverse frequency weighting)
+    use_weighted_sampler = cfg.get("use_weighted_sampler", True)
+    if use_weighted_sampler:
+        from torch.utils.data import WeightedRandomSampler
+        total_samples = sum(len(ds) for ds in datasets)
+        sample_weights = []
+        for ds in datasets:
+            task_weight = total_samples / len(ds)
+            # Extra boost for completion tasks (NER/ConvFinQA) which need structured output
+            if ds.is_completion:
+                task_weight *= cfg.get("completion_task_boost", 3.0)
+            sample_weights.extend([task_weight] * len(ds))
+        sampler = WeightedRandomSampler(
+            weights=sample_weights,
+            num_samples=len(sample_weights),
+            replacement=True,
+        )
+        train_loader = DataLoader(
+            train_dataset,
+            batch_size=cfg.batch_size,
+            sampler=sampler,
+            num_workers=cfg.get("num_workers", 0),
+            collate_fn=_collate,
+            pin_memory=True,
+        )
+        print(f"[v8] WeightedRandomSampler active. completion_task_boost={cfg.get('completion_task_boost', 3.0)}")
+    else:
+        train_loader = DataLoader(
+            train_dataset,
+            batch_size=cfg.batch_size,
+            shuffle=True,
+            num_workers=cfg.get("num_workers", 0),
+            collate_fn=_collate,
+            pin_memory=True,
+        )
+
 
     # ── Build model ────────────────────────────────────────────────────
     model = get_custom_model(

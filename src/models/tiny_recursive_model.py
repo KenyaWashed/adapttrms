@@ -251,9 +251,12 @@ class TinyRecursiveModel(nn.Module):
         # Halting head for ACT (simplified - no Q-learning)
         self.halt_head = nn.Linear(dim, 1, bias=False)
 
-        # Learnable initial states for y and z
-        self.y_init = nn.Parameter(torch.randn(1, 1, dim) * 0.02)
+        # Learnable initial z state; y is initialized from input embeddings (see forward)
         self.z_init = nn.Parameter(torch.randn(1, 1, dim) * 0.02)
+
+        # [v8 FIX 2] Task-type embedding: lets model distinguish completion vs classification
+        # 0 = classification, 1 = completion (NER / ConvFinQA)
+        self.task_type_emb = nn.Embedding(2, dim)
 
         self.tie_embeddings = tie_embeddings
         self.use_checkpoint = use_checkpoint
@@ -277,9 +280,7 @@ class TinyRecursiveModel(nn.Module):
     def get_embeddings(self, input_ids):
         """Get token + position embeddings"""
         B, T = input_ids.shape
-        # Clamp input_ids to valid range
         input_ids = input_ids.clamp(0, self.vocab_size - 1)
-        # Clamp position to max_seq_len
         T = min(T, self.max_seq_len)
         pos = torch.arange(T, device=input_ids.device).unsqueeze(0)
         return self.emb_dropout(self.token_emb(input_ids[:, :T]) + self.pos_emb(pos))
@@ -312,21 +313,24 @@ class TinyRecursiveModel(nn.Module):
     def deep_recursion(self, x, y, z, use_grad=True):
         """
         Deep recursion with T improvement cycles.
+        [v8 FIX 1] Do NOT detach y before output_head — this was breaking gradient
+        flow through the full reasoning chain for NER/ConvFinQA generation.
         """
         if not use_grad:
-            # All cycles without gradients (inference)
             with torch.no_grad():
                 for _ in range(self.n_improvement_cycles):
                     y, z = self.latent_recursion(x, y, z)
             return y.detach(), z.detach()
 
-        # All cycles WITH gradients to allow full reasoning chain to be learned
+        # All cycles WITH gradients
         for _ in range(self.n_improvement_cycles):
             y, z = self.latent_recursion(x, y, z)
 
-        return y.detach(), z.detach(), self.output_head(y), self.halt_head(y.mean(dim=1))
+        # [v8 FIX 1] Keep y attached; only z is detached for the next supervision step
+        return y, z.detach(), self.output_head(y), self.halt_head(y.mean(dim=1))
 
-    def forward(self, input_ids, attention_mask=None, targets=None, n_supervision_steps=4, **kwargs):
+    def forward(self, input_ids, attention_mask=None, targets=None, n_supervision_steps=4,
+                task_type_id=0, **kwargs):
         """
         Forward pass with deep supervision.
 
@@ -335,10 +339,7 @@ class TinyRecursiveModel(nn.Module):
             attention_mask: optional [B, T] attention mask
             targets: [B, T] target token IDs (for training)
             n_supervision_steps: number of deep supervision steps
-
-        Returns:
-            If training: loss
-            If inference: object with logits
+            task_type_id: int, 0=classification, 1=completion (NER/ConvFinQA)
         """
         B, T = input_ids.shape
         T = min(T, self.max_seq_len)
@@ -349,32 +350,34 @@ class TinyRecursiveModel(nn.Module):
             attention_mask = attention_mask[:, :T].unsqueeze(-1).to(dtype=x.dtype, device=x.device)
             x = x * attention_mask
 
-        # Initialize y and z
-        y = self.y_init.expand(B, T, -1).clone().to(dtype=x.dtype, device=x.device)
+        # [v8 FIX 2] Add task-type signal to x so the shared network knows the output format
+        task_emb = self.task_type_emb(
+            torch.tensor(task_type_id, device=x.device)
+        ).to(dtype=x.dtype)  # [dim]
+        x = x + task_emb.unsqueeze(0).unsqueeze(0)  # broadcast to [B, T, dim]
+
+        # [v8 FIX 3] Initialize y from x (positional context) instead of a scalar param.
+        # This is crucial for NER/ConvFinQA: the model needs position info from the
+        # start to generate structured (entity list / numeric) output.
+        y = x.clone()
         z = self.z_init.expand(B, T, -1).clone().to(dtype=x.dtype, device=x.device)
 
         if targets is None:
-            # Inference: just run deep recursion
             y, z = self.deep_recursion(x, y, z, use_grad=False)
             return SimpleNamespace(logits=self.output_head(y))
 
-        # Ensure targets match input length
         targets = targets[:, :T].clamp(0, self.vocab_size - 1)
 
-        # Training with deep supervision
         total_loss = 0.0
-
         for step in range(n_supervision_steps):
             y, z, logits, halt_logit = self.deep_recursion(x, y, z, use_grad=True)
 
-            # Cross-entropy loss for token prediction
             ce_loss = F.cross_entropy(
                 logits.view(-1, self.vocab_size),
                 targets.reshape(-1),
                 ignore_index=-100
             )
 
-            # Halting loss (simplified ACT)
             with torch.no_grad():
                 preds = logits.argmax(dim=-1)
                 mask = (targets != -100)
@@ -385,6 +388,8 @@ class TinyRecursiveModel(nn.Module):
             )
 
             total_loss = total_loss + ce_loss + 0.1 * halt_loss
+            # [v8 FIX 1] y stays attached; detach only for next step's z seeding
+            y = y.detach()
 
         return total_loss / n_supervision_steps
 

@@ -114,9 +114,11 @@ class TrainDatasetReader(Dataset):
             self.data = list(dataset)
 
         self.is_completion = self.task.class_num == 1
+        # [v8] task_type_id: 1 for completion (NER/ConvFinQA), 0 for classification
+        self.task_type_id = 1 if self.is_completion else 0
         print(
             f"[TrainDatasetReader] Loaded {len(self.data)} examples for task={task_name}, "
-            f"split={split}, is_completion={self.is_completion}"
+            f"split={split}, is_completion={self.is_completion}, task_type_id={self.task_type_id}"
         )
 
     # ------------------------------------------------------------------
@@ -181,6 +183,7 @@ class TrainDatasetReader(Dataset):
             "input_ids": input_ids,
             "labels": labels,
             "attention_mask": torch.ones_like(input_ids),
+            "task_type_id": torch.tensor(self.task_type_id, dtype=torch.long),
         }
 
     def _build_choice_instance(self, entry: Dict[str, Any]) -> Dict[str, torch.Tensor]:
@@ -221,6 +224,7 @@ class TrainDatasetReader(Dataset):
             "input_ids": input_ids,
             "labels": labels,
             "attention_mask": torch.ones_like(input_ids),
+            "task_type_id": torch.tensor(self.task_type_id, dtype=torch.long),
         }
 
 
@@ -230,6 +234,7 @@ def collate_fn(batch: List[Dict[str, torch.Tensor]], pad_token_id: int = 0) -> D
     input_ids_padded = []
     labels_padded = []
     attention_masks_padded = []
+    task_type_ids = []
 
     for b in batch:
         T = b["input_ids"].shape[0]
@@ -243,9 +248,13 @@ def collate_fn(batch: List[Dict[str, torch.Tensor]], pad_token_id: int = 0) -> D
         attention_masks_padded.append(
             torch.cat([b["attention_mask"], torch.zeros(pad_len, dtype=torch.long)])
         )
+        task_type_ids.append(b.get("task_type_id", torch.tensor(0, dtype=torch.long)))
 
     return {
         "input_ids": torch.stack(input_ids_padded),
         "labels": torch.stack(labels_padded),
         "attention_mask": torch.stack(attention_masks_padded),
+        # [v8] majority task_type_id in the batch (all items in one batch share same task type
+        # because DataLoader shuffles within ConcatDataset, so we take the mode)
+        "task_type_id": torch.stack(task_type_ids).mode().values.item(),
     }

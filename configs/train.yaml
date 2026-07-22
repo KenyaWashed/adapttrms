@@ -48,7 +48,7 @@ mixed_precision: "fp16"
 num_workers: 0                  # keep 0 on Windows / Kaggle
 
 # ── Paths ─────────────────────────────────────────────────────────────
-output_dir: ./checkpoints/v7_all_tasks   # v7 checkpoint dir
+output_dir: ./checkpoints/v8_ner_convfinqa_fix
 cache_dir: /tmp/cache
 resume_checkpoint: null
 
@@ -76,3 +76,8 @@ step_patience: 5                 # số lần không cải thiện liên tiếp 
 step_min_delta: 0.002            # ngưỡng cải thiện tối thiểu
 
 add_bos_token: false
+
+# ── v8: Weighted sampling to fix NER/ConvFinQA under-representation ──────────
+# NER=98, ConvFinQA=1490 vs Headline=20547: without weighting, model ignores them.
+use_weighted_sampler: true
+completion_task_boost: 3.0   # extra multiplier for NER+ConvFinQA samples
