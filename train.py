@@ -219,12 +219,17 @@ def main(cfg: DictConfig) -> None:
     best_loss = float("inf")
     best_ckpt_path = None
 
-    # ── Early stopping ────────────────────────────────────────────────
-    patience        = cfg.get("early_stopping_patience", 3)   # epochs without improvement
-    min_delta       = cfg.get("early_stopping_min_delta", 0.005)  # min improvement to count
-    target_loss     = cfg.get("target_loss", 2.5)              # stop immediately if reached
+    # ── Epoch-level early stopping ──────────────────────────────────────
+    patience        = cfg.get("early_stopping_patience", 3)
+    min_delta       = cfg.get("early_stopping_min_delta", 0.005)
+    target_loss     = cfg.get("target_loss", 2.5)
     no_improve_cnt  = 0
     early_stop      = False
+
+    # ── Step-level early stopping (within-epoch) ──────────────────────
+    eval_every_steps = cfg.get("eval_every_steps", 100)
+    step_patience    = cfg.get("step_patience", 5)
+    step_min_delta   = cfg.get("step_min_delta", 0.002)
 
     model.train()
     for epoch in range(start_epoch, num_epochs):
@@ -233,6 +238,11 @@ def main(cfg: DictConfig) -> None:
         epoch_loss = 0.0
         n_batches = 0
         t0 = time.time()
+        # per-epoch step-level state
+        step_best_loss       = float("inf")
+        step_no_improve_cnt  = 0
+        window_loss          = 0.0
+        window_steps         = 0
 
         for batch in train_loader:
             raw_model = accelerator.unwrap_model(model)
@@ -255,8 +265,10 @@ def main(cfg: DictConfig) -> None:
             optimizer.zero_grad()
 
             global_step += 1
-            epoch_loss += loss.item()
-            n_batches += 1
+            epoch_loss  += loss.item()
+            window_loss += loss.item()
+            n_batches   += 1
+            window_steps += 1
 
             if accelerator.is_main_process and global_step % log_every == 0:
                 avg_loss = epoch_loss / n_batches
@@ -271,6 +283,26 @@ def main(cfg: DictConfig) -> None:
                     "epoch=%d step=%d loss=%.4f avg_loss=%.4f lr=%.2e",
                     epoch + 1, global_step, loss.item(), avg_loss, lr_now,
                 )
+
+            # ── Step-level early stopping check ──────────────────────────
+            if eval_every_steps > 0 and window_steps >= eval_every_steps:
+                window_avg = window_loss / window_steps
+                window_loss, window_steps = 0.0, 0          # reset window
+                if window_avg < step_best_loss - step_min_delta:
+                    step_best_loss      = window_avg
+                    step_no_improve_cnt = 0
+                else:
+                    step_no_improve_cnt += 1
+                    if accelerator.is_main_process:
+                        print(
+                            f"[StepES] step={global_step} window_avg={window_avg:.4f} "
+                            f"no_improve={step_no_improve_cnt}/{step_patience}"
+                        )
+                    if step_no_improve_cnt >= step_patience:
+                        if accelerator.is_main_process:
+                            print(f"[StepES] Epoch {epoch+1} stopped early at step {global_step}.")
+                        logger.info("Step-level early stop at step %d (epoch %d)", global_step, epoch + 1)
+                        break   # exit batch loop, continue to next epoch
 
             if accelerator.is_main_process and global_step % save_every == 0:
                 raw_model = accelerator.unwrap_model(model)

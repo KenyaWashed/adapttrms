@@ -68,4 +68,11 @@ early_stopping_patience: 3       # stop after 3 epochs with no improvement
 early_stopping_min_delta: 0.005  # minimum improvement to count as "better"
 target_loss: 3.0                 # stop immediately when avg_loss ≤ this value
 
+# ── Step-level early stopping (within each epoch) ──────────────────────────
+# Sau mỗi eval_every_steps bước, kiểm tra avg loss của window đó.
+# Nếu không cải thiện step_patience lần liên tiếp → dừng epoch sớm.
+eval_every_steps: 100            # tần suất check (nên >= log_every)
+step_patience: 5                 # số lần không cải thiện liên tiếp trước khi dừng
+step_min_delta: 0.002            # ngưỡng cải thiện tối thiểu
+
 add_bos_token: false
