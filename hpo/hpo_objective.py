@@ -342,7 +342,9 @@ def build_objective(
                 return max(0.0, 0.5 * (1.0 + math.cos(math.pi * progress)))
 
             scheduler = LambdaLR(optimizer, _lr_lambda)
-            scaler    = torch.cuda.amp.GradScaler(enabled=torch.cuda.is_available())
+            # Use updated AMP API (torch.cuda.amp.GradScaler deprecated in PyTorch 2.x)
+            _use_amp = torch.cuda.is_available()
+            scaler   = torch.amp.GradScaler('cuda', enabled=_use_amp)
 
             # ── 5. Training loop ─────────────────────────────────────────
             model.train()
@@ -363,7 +365,8 @@ def build_objective(
                     lbl[mask] = lbl[mask].clamp(0, vocab_size - 1)
 
                     optimizer.zero_grad(set_to_none=True)
-                    with torch.cuda.amp.autocast(enabled=torch.cuda.is_available()):
+                    # Use updated AMP API (torch.cuda.amp.autocast deprecated in PyTorch 2.x)
+                    with torch.amp.autocast('cuda', enabled=_use_amp):
                         loss = model(
                             input_ids=input_ids,
                             attention_mask=attn,
@@ -379,9 +382,17 @@ def build_objective(
                     if grad_clip > 0:
                         scaler.unscale_(optimizer)
                         torch.nn.utils.clip_grad_norm_(model.parameters(), grad_clip)
+
+                    # Track scale to detect scaler overflow-skip.
+                    # When gradients are inf/nan, scaler skips optimizer.step();
+                    # calling scheduler.step() in that case triggers a PyTorch warning.
+                    _scale_before = scaler.get_scale()
                     scaler.step(optimizer)
                     scaler.update()
-                    scheduler.step()
+                    # Only advance scheduler when optimizer actually stepped
+                    # (i.e., scaler did NOT reduce scale due to overflow).
+                    if scaler.get_scale() >= _scale_before:
+                        scheduler.step()
 
                     epoch_loss += loss.item()
                     n_batches  += 1
