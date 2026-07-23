@@ -140,7 +140,9 @@ class MoA(nn.Module):
 
 class TransformerBlock(nn.Module):
     """Single transformer block with pre-norm"""
-    def __init__(self, dim, n_heads, mlp_ratio=4, max_seq_len=512, dropout=0.0, use_task_adapter=False, adapter_dropout=0.0):
+    def __init__(self, dim, n_heads, mlp_ratio=4, max_seq_len=512, dropout=0.0,
+                 use_task_adapter=False, adapter_dropout=0.0,
+                 num_experts=4, reduction_factor=4):
         super().__init__()
         self.norm1 = RMSNorm(dim)
         self.attn = CausalSelfAttention(dim, n_heads, max_seq_len, dropout=dropout)
@@ -149,7 +151,8 @@ class TransformerBlock(nn.Module):
         self.dropout = nn.Dropout(dropout) if dropout and dropout > 0.0 else nn.Identity()
         
         if use_task_adapter:
-            self.moa = MoA(dim, num_experts=4, reduction_factor=4, dropout=adapter_dropout)
+            self.moa = MoA(dim, num_experts=num_experts, reduction_factor=reduction_factor,
+                           dropout=adapter_dropout)
             self.s_adapter = nn.Parameter(torch.zeros(1))
         else:
             self.moa = None
@@ -171,13 +174,17 @@ class TinyRecursiveNetwork(nn.Module):
     The core tiny network used in TRM.
     Only 2 layers as per the paper's finding that smaller is better.
     """
-    def __init__(self, dim, n_heads=8, n_layers=2, mlp_ratio=4, max_seq_len=512, dropout=0.0, use_task_adapter=False, adapter_dropout=0.0):
+    def __init__(self, dim, n_heads=8, n_layers=2, mlp_ratio=4, max_seq_len=512,
+                 dropout=0.0, use_task_adapter=False, adapter_dropout=0.0,
+                 num_experts=4, reduction_factor=4):
         super().__init__()
         self.layers = nn.ModuleList([
             TransformerBlock(
                 dim, n_heads, mlp_ratio, max_seq_len, dropout=dropout,
                 use_task_adapter=(use_task_adapter and (i % 2 == 0)),
-                adapter_dropout=adapter_dropout
+                adapter_dropout=adapter_dropout,
+                num_experts=num_experts,
+                reduction_factor=reduction_factor,
             )
             for i in range(n_layers)
         ])
@@ -221,6 +228,9 @@ class TinyRecursiveModel(nn.Module):
         use_task_adapter=False,
         adapter_dropout=0.0,
         use_less_is_more=False,
+        num_experts=4,          # MoA: number of adapter experts
+        reduction_factor=4,     # MoA: bottleneck = dim // reduction_factor
+        halt_loss_weight=0.1,   # weight for halting auxiliary loss
         **kwargs,
     ):
         super().__init__()
@@ -229,6 +239,7 @@ class TinyRecursiveModel(nn.Module):
         self.max_seq_len = max_seq_len
         self.n_latent_recursions = n_latent_recursions
         self.n_improvement_cycles = n_improvement_cycles
+        self.halt_loss_weight = halt_loss_weight
 
         # Embeddings
         self.token_emb = nn.Embedding(vocab_size, dim)
@@ -238,7 +249,8 @@ class TinyRecursiveModel(nn.Module):
         # Single tiny network (key insight: one network is better than two)
         self.net = TinyRecursiveNetwork(
             dim, n_heads, n_layers, mlp_ratio, max_seq_len, dropout=dropout,
-            use_task_adapter=use_task_adapter, adapter_dropout=adapter_dropout
+            use_task_adapter=use_task_adapter, adapter_dropout=adapter_dropout,
+            num_experts=num_experts, reduction_factor=reduction_factor,
         )
 
         # Projection layers for combining x, y, z
@@ -330,7 +342,7 @@ class TinyRecursiveModel(nn.Module):
         return y, z.detach(), self.output_head(y), self.halt_head(y.mean(dim=1))
 
     def forward(self, input_ids, attention_mask=None, targets=None, n_supervision_steps=4,
-                task_type_id=0, **kwargs):
+                task_type_id=0, halt_loss_weight=0.1, **kwargs):
         """
         Forward pass with deep supervision.
 
@@ -387,7 +399,7 @@ class TinyRecursiveModel(nn.Module):
                 correct.expand(B)
             )
 
-            total_loss = total_loss + ce_loss + 0.1 * halt_loss
+            total_loss = total_loss + ce_loss + self.halt_loss_weight * halt_loss
             # [v8 FIX 1] y stays attached; detach only for next step's z seeding
             y = y.detach()
 

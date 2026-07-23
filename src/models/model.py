@@ -60,6 +60,9 @@ def get_custom_model(model_type, checkpoint_path=None, **kwargs):
             "adapter_dropout",
             "use_task_adapter",
             "use_less_is_more",
+            "num_experts",        # HPO-tunable: MoA number of experts
+            "reduction_factor",   # HPO-tunable: MoA bottleneck ratio
+            "halt_loss_weight",   # HPO-tunable: halting loss coefficient
         }
         clean_kwargs = {k: v for k, v in kwargs.items() if k in supported_kwargs}
         # Default vocab_size=50000 matches the inference command (vocab_size=50000)

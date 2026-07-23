@@ -13,3 +13,5 @@ more_itertools
 nereval
 omegaconf==2.3.0
 huggingface-hub
+optuna>=3.6.1
+plotly>=5.0.0

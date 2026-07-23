@@ -1,0 +1,71 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# HPO base configuration for TinyRecursiveModel
+#
+# This config is NOT used directly by train.py (which uses train.yaml).
+# It documents the fixed / default values used during HPO trials and is
+# read by hpo_run.py for reference only.
+#
+# Values that are overridden per-trial are marked as "HPO-tunable".
+# ─────────────────────────────────────────────────────────────────────────────
+
+# ── Model identity ────────────────────────────────────────────────────────────
+model_name:     tiny_recursive
+tokenizer_name: gpt2
+vocab_size:     50000
+
+# ── Tasks ────────────────────────────────────────────────────────────────────
+# All five financial tasks are used even during HPO to avoid overfitting
+# to a single task's hyperparameter landscape.
+task_name:   NER+FPB+FiQA_SA+Headline+ConvFinQA
+train_split: train
+
+# ── Sequence lengths (REDUCED for HPO speed) ─────────────────────────────────
+# HPO uses 512 (half of production 1024) → 2x speed per trial.
+# Phase 3 (full train) restores max_length=1024 automatically.
+max_length:       512
+generate_max_len: 64
+
+# ── Fixed architecture (not tuned during HPO) ─────────────────────────────────
+# Matches the v8 baseline to ensure fair comparison of HPO vs baseline.
+dim:    384
+n_heads: 6
+n_layers: 3
+mlp_ratio: 4
+use_task_adapter: true
+use_checkpoint:   true   # gradient checkpointing — REQUIRED on T4 for 512-len
+
+# ── HPO-tunable hyperparameters (sampled by Optuna) ──────────────────────────
+# Defaults shown here are the v8 baseline values used as starting reference.
+learning_rate:        1.5e-4     # Phase 1 range: [1e-5, 5e-3]  (log-uniform)
+weight_decay:         0.01       # Phase 2 range: [1e-4, 0.1]   (log-uniform)
+n_latent_recursions:  3          # Phase 1 range: [2, 8]
+n_improvement_cycles: 3          # Phase 1 range: [1, 5]
+n_supervision_steps:  3          # Phase 1 range: [1, 5]
+dropout:              0.1        # Phase 1 range: [0.0, 0.3]
+adapter_dropout:      0.0        # Phase 2 range: [0.0, 0.2]
+halt_loss_weight:     0.1        # Phase 2 range: [0.01, 0.5]   (log-uniform)
+num_experts:          4          # Phase 2 choices: [2, 4, 8]
+reduction_factor:     4          # Phase 2 choices: [2, 4, 8]
+completion_task_boost: 3.0       # Phase 1 range: [1.0, 6.0]
+warmup_ratio:         0.1        # Phase 2 range: [0.05, 0.2]
+
+# ── HPO trial settings ────────────────────────────────────────────────────────
+# These control the compute budget per trial, not the final training.
+hpo_phase1_n_trials:  25
+hpo_phase1_n_epochs:  2
+hpo_phase1_subset:    0.20       # 20 % of each task's data per trial
+
+hpo_phase2_n_trials:  30
+hpo_phase2_n_epochs:  3
+hpo_phase2_subset:    0.40       # 40 % of each task's data per trial
+
+hpo_batch_size:       8          # T4 16 GB with max_len=512 fits batch=8 comfortably
+
+# ── Paths (Kaggle) ────────────────────────────────────────────────────────────
+hpo_storage_dir: /kaggle/working/hpo_results
+hpo_cache_dir:   /kaggle/working/cache
+
+# ── Infrastructure ────────────────────────────────────────────────────────────
+mixed_precision: "fp16"          # AMP on T4
+num_workers: 0                   # keep 0 on Kaggle (no fork support)
+grad_clip:   1.0
