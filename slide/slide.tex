@@ -214,7 +214,52 @@ Nghiên cứu, đề xuất và triển khai phương pháp kết hợp nhằm n
 \end{columns}
 \end{frame}
 
+% --- Slide: Mô tả dữ liệu ---
+\begin{frame}{Mô tả dữ liệu}
+\textbf{Nguồn:} \texttt{AdaptLLM/finance-tasks} (HuggingFace Hub) -- 5 benchmark tài chính chuẩn
+
+\vspace{0.2cm}
+\begin{table}[h]
+\centering
+\footnotesize
+\begin{tabular}{l l c l}
+\toprule
+\textbf{Bộ dữ liệu} & \textbf{Loại tác vụ} & \textbf{Số lớp} & \textbf{Độ đo} \\
+\midrule
+\textbf{NER} (Named Entity Recognition) & Sinh văn bản tự do & -- & Entity-level F1 \\
+\textbf{FPB} (Financial Phrase Bank) & Phân loại cảm xúc & 3 & Weighted F1 \\
+\textbf{FiQA\_SA} (Financial QA Sentiment) & Phân loại cảm xúc & 3 & Weighted F1 \\
+\textbf{Headline} (Tin tức tài chính) & Phân loại nhị phân & 2 $\times$ 9 & Avg Weighted F1 \\
+\textbf{ConvFinQA} (Hỏi--đáp số học) & Sinh văn bản tự do & -- & Exact Match \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\vspace{0.1cm}
+\begin{columns}[T]
+\column{0.48\textwidth}
+\begin{exampleblock}{Tác vụ Phân loại}
+\small
+\begin{itemize}
+    \item \textbf{FPB:} Câu từ báo cáo tài chính $\rightarrow$ positive, negative, neutral
+    \item \textbf{FiQA\_SA:} Bình luận diễn đàn tài chính $\rightarrow$ positive, negative, neutral
+    \item \textbf{Headline:} Tiêu đề tin tức $\rightarrow$ 9 loại tiêu đề (ví dụ: giá cổ phiếu, công ty cụ thể, v.v.)
+\end{itemize}
+\end{exampleblock}
+
+\column{0.48\textwidth}
+\begin{alertblock}{Tác vụ Sinh văn bản (Khó)}
+\small
+\begin{itemize}
+    \item \textbf{NER:} Trích xuất thực thể tài chính (person, org, location) $\rightarrow$ chuỗi ``Tên (Loại)''
+    \item \textbf{ConvFinQA:} Đọc bảng số liệu + hội thoại đa lượt $\rightarrow$ kết quả số học chính xác (dung sai $10^{-2}$)
+\end{itemize}
+\end{alertblock}
+\end{columns}
+\end{frame}
+
 % --- Slide: Câu hỏi nghiên cứu ---
+
 \begin{frame}{Câu hỏi nghiên cứu \& Giả thuyết}
 \textbf{Ba câu hỏi nghiên cứu (RQ):}
 \begin{enumerate}
@@ -627,6 +672,55 @@ Headline & Phân loại tiêu đề & 2 $\times$ 9 & Avg Weighted F1 \\
 \bottomrule
 \end{tabular}
 \end{block}
+\end{frame}
+
+% --- Slide: Mô tả dữ liệu ---
+\begin{frame}{Mô tả dữ liệu}
+\textbf{Nguồn:} \texttt{AdaptLLM/finance-tasks} (HuggingFace Hub) -- 5 benchmark tài chính chuẩn
+
+\vspace{0.2cm}
+\begin{table}[h]
+\centering
+\footnotesize
+\begin{tabular}{l l c l p{3.5cm}}
+\toprule
+\textbf{Bộ dữ liệu} & \textbf{Loại tác vụ} & \textbf{Số lớp} & \textbf{Độ đo} & \textbf{Mô tả} \\
+\midrule
+\textbf{NER} (Named Entity Recognition) & Sinh văn bản tự do & -- & Entity-level F1 & F1 ở cấp thực thể, khớp cả tên lẫn loại \\
+\textbf{FPB} (Financial Phrase Bank) & Phân loại cảm xúc & 3 & Weighted F1 & F1 trung bình có trọng số theo số mẫu mỗi lớp \\
+\textbf{FiQA\_SA} (Financial QA Sentiment) & Phân loại cảm xúc & 3 & Weighted F1 & F1 trung bình có trọng số \\
+\textbf{Headline} (Tin tức tài chính) & Phân loại nhị phân & 2 $\times$ 9 & Avg Weighted F1 & Trung bình F1 có trọng số qua 9 lớp tiêu đề \\
+\textbf{ConvFinQA} (Hỏi--đáp số học) & Sinh văn bản tự do & -- & Exact Match & Khớp chính xác kết quả số học (dung sai $10^{-2}$) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\vspace{0.1cm}
+\begin{columns}[T]
+\column{0.48\textwidth}
+\begin{exampleblock}{Tác vụ Phân loại}
+\small
+\begin{itemize}
+    \item \textbf{FPB:} Câu từ báo cáo tài chính $\rightarrow$ positive / negative / neutral (nhãn chuyên gia)
+    \item \textbf{FiQA\_SA:} Bình luận diễn đàn tài chính $\rightarrow$ 3 lớp cảm xúc (hiểu ngữ cảnh hội thoại)
+    \item \textbf{Headline:} Tiêu đề tin tức $\rightarrow$ 9 tiêu chí phân loại độc lập
+\end{itemize}
+\end{exampleblock}
+
+\column{0.48\textwidth}
+\begin{alertblock}{Tác vụ Sinh văn bản (Khó)}
+\small
+\begin{itemize}
+    \item \textbf{NER:} Trích xuất thực thể tài chính (person, org, location) $\rightarrow$ chuỗi ``Tên (Loại)''
+    \item \textbf{ConvFinQA:} Đọc bảng số liệu + hội thoại đa lượt $\rightarrow$ kết quả số học chính xác (dung sai $10^{-2}$)
+\end{itemize}
+\end{alertblock}
+\end{columns}
+
+\vspace{0.1cm}
+\begin{center}
+\small \textbf{Tokenizer:} GPT-2 (vocab = 50k) $\cdot$ \textbf{Max length:} 1024 token (train), 2048 (eval) $\cdot$ \textbf{Truncation:} từ bên trái
+\end{center}
 \end{frame}
 
 % --- Slide: Kết quả chính ---

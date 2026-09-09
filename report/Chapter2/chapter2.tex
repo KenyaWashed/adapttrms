@@ -4,7 +4,7 @@
 
 \section{Kiến thức nền tảng}
 
-\subsection{Mô hình ngôn ngữ lớn (LLMs) và bài toán Thích ứng miền}
+\subsection{Mô hình ngôn ngữ lớn (LLMs) và bài toán Thích ứng miền (Domain Adaptation)}
 Cơ chế sinh văn bản tự hồi quy (auto-regressive text generation), tức là dự đoán và sinh token tiếp theo dựa trên chuỗi các token trước đó, là nền tảng của hầu hết các Mô hình Ngôn ngữ Lớn (LLMs) hiện nay. Bằng cách tối ưu hóa xác suất xuất hiện của chuỗi văn bản trên lượng dữ liệu huấn luyện khổng lồ, LLMs đã đạt được những thành tựu đột phá trong xử lý ngôn ngữ tự nhiên. Tuy nhiên, khi được triển khai vào các lĩnh vực chuyên môn hẹp như y tế, pháp lý hay tài chính, các mô hình ngôn ngữ tổng quát này thường gặp thách thức lớn do thiếu hụt kiến thức chuyên ngành và hệ thống thuật ngữ đặc thù. 
 
 Để khắc phục điều này, quá trình thích ứng miền (domain adaptation) cho phép mô hình ngôn ngữ tổng quát tận dụng khả năng ngôn ngữ sẵn có, đồng thời tiếp thu thêm kiến thức chuyên môn. Các phương pháp để LLMs thích ứng với một miền cụ thể thường tập trung vào ba hướng chính: (1) Huấn luyện lại từ đầu (Training from scratch); (2) Tinh chỉnh bằng tập dữ liệu có giám sát (Instruction fine-tuning); và (3) Kết hợp hệ thống truy xuất thông tin ngoài (Retrieval-Augmented Generation -- RAG). Tuy nhiên, mỗi phương pháp đều có những hạn chế nhất định. Huấn luyện từ đầu đòi hỏi hạ tầng tính toán khổng lồ và nguồn dữ liệu sạch cực lớn. Tinh chỉnh có giám sát lại phụ thuộc vào các tập dữ liệu gán nhãn thủ công vô cùng đắt đỏ. Trong khi đó, phương pháp RAG tuy không tốn chi phí huấn luyện nhưng lại phụ thuộc hoàn toàn vào độ chính xác của hệ thống tìm kiếm; nếu tài liệu được trích xuất sai, mô hình chắc chắn sẽ đưa ra câu trả lời sai. Do đó, phương pháp Tiền huấn luyện Thích ứng Miền (Domain-Adaptive Pretraining -- DAPT), tức là tiếp tục huấn luyện (continued pre-training) mô hình trên văn bản thô của miền đích, nổi lên như một giải pháp dung hòa, tiết kiệm chi phí nhưng vẫn giúp mô hình học được ngôn ngữ và khái niệm chuyên ngành. 
@@ -52,29 +52,92 @@ Việc sử dụng \texttt{detach()} giúp giải quyết bài toán gán trách
 
 Trong bài toán tài chính, hệ thống cần thỏa mãn đồng thời hai yêu cầu: kiến thức chuyên môn đặc thù và độ chính xác tuyệt đối trong suy luận đa bước. Việc kết hợp phương pháp thích ứng qua đọc hiểu (nạp kiến thức) với mô hình suy luận đệ quy TRM (nâng cao logic) mở ra triển vọng xây dựng một hệ thống phân tích tài chính siêu nhỏ gọn nhưng mạnh mẽ. Đây chính là tiền đề lý thuyết cho phương pháp đề xuất sẽ được trình bày chi tiết tại Chương 3.
 
+\section{Phát biểu Bài toán}
+\label{sec:problem_statement}
+
+Dựa trên phân tích bối cảnh ở Mục~\ref{Chapter1} và các kỹ thuật nền tảng ở trên, bài toán nghiên cứu trong luận văn này được phát biểu chính xác như sau:
+
+\subsection{Đầu vào và Đầu ra}
+
+\textbf{Đầu vào (Input):} Một mẫu đầu vào $x$ bao gồm hai thành phần có thể kết hợp:
+\begin{itemize}
+    \item \textbf{Văn bản tài chính} $x_{\text{text}}$: Đoạn văn bản ngôn ngữ tự nhiên trong lĩnh vực tài chính (ví dụ: tin tức chứng khoán, báo cáo lợi nhuận, đoạn hội thoại phân tích tài chính). Văn bản được mã hóa thành chuỗi token $\{t_1, t_2, \ldots, t_T\}$ với độ dài tối đa $T = 1024$ token.
+    \item \textbf{Giá trị số học} $x_{\text{num}}$ (tùy chọn): Các con số tài chính xuất hiện trong văn bản (ví dụ: giá trị doanh thu, tỉ lệ tăng trưởng, điểm chỉ số), được trích xuất riêng biệt và chiếu qua mô-đun Numerical Projector.
+\end{itemize}
+
+\textbf{Đầu ra (Output):} Tùy theo tác vụ, đầu ra $y$ thuộc một trong hai dạng:
+\begin{itemize}
+    \item \textbf{Nhãn phân loại} (Classification Label): Một nhãn rời rạc từ tập nhãn hữu hạn $y \in \mathcal{Y}$ (ví dụ: \{positive, negative, neutral\} cho phân tích cảm xúc FPB, FiQA\_SA; hoặc nhãn nhị phân theo 9 chiều cho Headline).
+    \item \textbf{Chuỗi văn bản tự do} (Generated Sequence): Một chuỗi token $\{y_1, y_2, \ldots, y_L\}$ được sinh tự hồi quy (autoregressive), ví dụ: danh sách thực thể được nhận diện (NER) hoặc kết quả phép tính số học (ConvFinQA).
+\end{itemize}
+
+\subsection{Framework Giải quyết}
+
+Để giải quyết bài toán này, luận văn đề xuất một pipeline xử lý gồm \textbf{3 giai đoạn}:
+
+\begin{enumerate}
+    \item \textbf{Giai đoạn 1 — Thích ứng Miền qua Đọc hiểu (RC-DAPT):} Ngữ liệu tài chính thô được chuyển đổi tự động thành các bài tập đọc hiểu (Reading Comprehension tasks) thông qua pipeline regex-based. Mô hình cơ sở được tiền huấn luyện thích ứng miền trên tập dữ liệu RC này nhằm nạp kiến thức tài chính đồng thời bảo toàn năng lực tương tác (prompting ability).
+    \item \textbf{Giai đoạn 2 — Tinh chỉnh Có giám sát Đa tác vụ (SFT):} Mô hình AdaptTRM được tinh chỉnh đồng thời trên cả 5 tác vụ tài chính tiêu chuẩn (NER, FPB, FiQA\_SA, Headline, ConvFinQA) bằng kỹ thuật Deep Supervision và Mixture-of-Adapters (MoA).
+    \item \textbf{Giai đoạn 3 — Đánh giá (Evaluation):} Hệ thống đánh giá tự động tính toán điểm số trên tập kiểm tra (test split) của từng bộ dữ liệu, so sánh với các mô hình baseline từ nhóm LLMs lớn và tiny models.
+\end{enumerate}
+
 \section{Các nghiên cứu liên quan}
 
 \subsection{Các phương pháp Thích ứng Miền cho LLMs}
 Sự phổ biến của các mô hình ngôn ngữ tổng quát đã thúc đẩy nhu cầu xây dựng các mô hình chuyên biệt cho lĩnh vực Tài chính. Dựa trên phân loại của Cheng et al. (2024), các nghiên cứu hiện tại chủ yếu đi theo ba hướng tiếp cận.
 
-Hướng thứ nhất là huấn luyện lại từ đầu (Training from scratch) trên kho ngữ liệu tài chính. Một ví dụ tiêu biểu là mô hình BloombergGPT (Wu et al., 2023), sử dụng tập dữ liệu hỗn hợp gồm văn bản tổng quát và văn bản tài chính để huấn luyện một mô hình hoàn toàn mới. Dù mang lại hiệu suất tốt trên các tác vụ tài chính, phương pháp này đòi hỏi chi phí tính toán và nguồn dữ liệu khổng lồ, khiến việc tiếp cận trở nên bất khả thi đối với phần lớn các tổ chức và nhà nghiên cứu.
+Hướng thứ nhất là huấn luyện lại từ đầu (Training from scratch) trên kho ngữ liệu tài chính. Một ví dụ tiêu biểu là mô hình BloombergGPT (Wu et al., 2023) \cite{wu2023bloomberggpt}, sử dụng tập dữ liệu hỗn hợp gồm văn bản tổng quát và văn bản tài chính để huấn luyện một mô hình hoàn toàn mới. Dù mang lại hiệu suất tốt trên các tác vụ tài chính, phương pháp này đòi hỏi chi phí tính toán và nguồn dữ liệu khổng lồ, khiến việc tiếp cận trở nên bất khả thi đối với phần lớn các tổ chức và nhà nghiên cứu.
 
-Hướng thứ hai tiết kiệm chi phí hơn, tập trung tinh chỉnh mô hình dựa trên các bộ dữ liệu hỏi--đáp chuyên ngành đã được gán nhãn, gọi là Tinh chỉnh bằng tập dữ liệu có giám sát (Instruction Fine-tuning) (Singhal et al., 2022; Han et al., 2023). Tuy nhiên, việc tạo ra các bộ dữ liệu gán nhãn thủ công với quy mô lớn lại vô cùng tốn kém và mất thời gian. Hơn nữa, các mô hình được tinh chỉnh với lượng dữ liệu nhỏ gọn thường gặp khó khăn trong việc nắm bắt toàn diện kiến thức chuyên ngành.
+Hướng thứ hai tiết kiệm chi phí hơn, tập trung tinh chỉnh mô hình dựa trên các bộ dữ liệu hỏi--đáp chuyên ngành đã được gán nhãn, gọi là Tinh chỉnh bằng tập dữ liệu có giám sát (Instruction Fine-tuning) (Singhal et al., 2022 \cite{singhal2022large}; Han et al., 2023 \cite{han2023medalpaca}). Tuy nhiên, việc tạo ra các bộ dữ liệu gán nhãn thủ công với quy mô lớn lại vô cùng tốn kém và mất thời gian. Hơn nữa, các mô hình được tinh chỉnh với lượng dữ liệu nhỏ gọn thường gặp khó khăn trong việc nắm bắt toàn diện kiến thức chuyên ngành.
 
-Hướng thứ ba là Truy xuất thông tin ngoài (Retrieval-Augmented Generation -- RAG). Thay vì can thiệp vào tham số mạng, phương pháp này cung cấp thêm bối cảnh cho LLMs bằng cách truy xuất thông tin từ cơ sở dữ liệu bên ngoài trước khi sinh câu trả lời (Li et al., 2023; Cui et al., 2023). Dù giúp giảm thiểu hiện tượng "ảo giác" (hallucination) với chi phí thấp, Cheng et al. (2024) lập luận rằng RAG chỉ là một ứng dụng bên ngoài, không nâng cấp năng lực nội tại (intrinsic capability) của mô hình. Trong thực tế, nếu thông tin truy xuất bị nhiễu hoặc sai lệch, mô hình cần có đủ nền tảng kiến thức nội tại để xử lý và phản biện; do đó, RAG không thể thay thế hoàn toàn việc tinh chỉnh.
+Hướng thứ ba là Truy xuất thông tin ngoài (Retrieval-Augmented Generation -- RAG). Thay vì can thiệp vào tham số mạng, phương pháp này cung cấp thêm bối cảnh cho LLMs bằng cách truy xuất thông tin từ cơ sở dữ liệu bên ngoài trước khi sinh câu trả lời (Li et al., 2023 \cite{yunxiang2023chatdoctor}; Cui et al., 2023 \cite{cui2023chatlaw}). Dù giúp giảm thiểu hiện tượng "ảo giác" (hallucination) với chi phí thấp, Cheng et al. (2024) lập luận rằng RAG chỉ là một ứng dụng bên ngoài, không nâng cấp năng lực nội tại (intrinsic capability) của mô hình. Trong thực tế, nếu thông tin truy xuất bị nhiễu hoặc sai lệch, mô hình cần có đủ nền tảng kiến thức nội tại để xử lý và phản biện; do đó, RAG không thể thay thế hoàn toàn việc tinh chỉnh.
 
 Để dung hòa giữa chi phí của việc huấn luyện từ đầu và sự thiếu hụt kiến thức nội tại của RAG, phương pháp Tiền huấn luyện Thích ứng miền (DAPT) được xem là giải pháp khả thi nhất. Tuy nhiên, như đã phân tích ở Mục 2.1, DAPT vấp phải vấn đề sụt giảm năng lực tương tác. Từ khoảng trống nghiên cứu này, luận văn quyết định ứng dụng kỹ thuật Thích ứng qua Đọc hiểu nhằm giải quyết triệt để bài toán nạp kiến thức từ văn bản thô mà vẫn giữ nguyên năng lực tương tác tự nhiên.
 
 \subsection{Các phương pháp Cải thiện Năng lực Suy luận cho LLMs}
 Dữ liệu tài chính thường đòi hỏi tính toán số học và suy luận logic đa bước. Để vượt qua hạn chế của cơ chế sinh văn bản tự hồi quy một lượt, nhiều kỹ thuật đã được đề xuất.
 
-Hướng tiếp cận phổ biến nhất là Chuỗi Suy luận (Chain-of-Thought -- CoT) (Wei et al., 2022) và Tính toán tại thời điểm kiểm thử (Test-Time Compute) (Snell et al., 2024). CoT yêu cầu mô hình sinh ra các bước suy luận trung gian trước khi đưa ra đáp án, trong khi Tính toán kiểm thử cho phép sinh ra nhiều chuỗi và chọn câu trả lời phổ biến nhất. Dù cải thiện đáng kể độ chính xác, Jolicoeur-Martineau (2025) chỉ ra rằng CoT cực kỳ tốn kém trong giai đoạn huấn luyện do yêu cầu bộ dữ liệu suy luận chất lượng cao -- vốn rất khan hiếm trong ngành tài chính. Hơn nữa, CoT rất dễ gãy đổ (brittle); một sai sót ở giữa chuỗi có thể phá hỏng hoàn toàn đáp án cuối.
+Hướng tiếp cận phổ biến nhất là Chuỗi Suy luận (Chain-of-Thought -- CoT) (Wei et al., 2022) \cite{wei2022finetuned} và Tính toán tại thời điểm kiểm thử (Test-Time Compute) (Snell et al., 2024) \cite{snell2024scaling}. CoT yêu cầu mô hình sinh ra các bước suy luận trung gian trước khi đưa ra đáp án, trong khi Tính toán kiểm thử cho phép sinh ra nhiều chuỗi và chọn câu trả lời phổ biến nhất. Dù cải thiện đáng kể độ chính xác, Jolicoeur-Martineau (2025) \cite{jolicoeur2025less} chỉ ra rằng CoT cực kỳ tốn kém trong giai đoạn huấn luyện do yêu cầu bộ dữ liệu suy luận chất lượng cao -- vốn rất khan hiếm trong ngành tài chính. Hơn nữa, CoT rất dễ gãy đổ (brittle); một sai sót ở giữa chuỗi có thể phá hỏng hoàn toàn đáp án cuối.
 
-Hướng tiếp cận thứ hai là Mô hình suy luận phân cấp (Hierarchical Reasoning Model -- HRM). Để vượt qua giới hạn của CoT, Wang et al. (2025) giới thiệu HRM tích hợp cơ chế Suy luận đệ quy và Giám sát sâu, cho phép mô hình liên tục tái cập nhật câu trả lời. Tuy nhiên, HRM có cấu trúc rất phức tạp. Jolicoeur-Martineau (2025) chỉ ra ba nhược điểm lớn của HRM: (1) Sử dụng hai mạng nơ-ron riêng biệt (tần số cao và tần số thấp), gây dư thừa tham số; (2) Rủi ro toán học khi phụ thuộc vào Định lý Hàm ẩn (Implicit Function Theorem) với giả định đồ thị tính toán hội tụ hoàn hảo để xấp xỉ gradient; (3) Tốn kém thời gian do cơ chế dừng thích ứng yêu cầu chạy lan truyền tiến tới hai lần tại mỗi bước.
+Hướng tiếp cận thứ hai là Mô hình suy luận phân cấp (Hierarchical Reasoning Model -- HRM). Để vượt qua giới hạn của CoT, Wang et al. (2025) \cite{wang2025hierarchical} giới thiệu HRM tích hợp cơ chế Suy luận đệ quy và Giám sát sâu, cho phép mô hình liên tục tái cập nhật câu trả lời. Tuy nhiên, HRM có cấu trúc rất phức tạp. Jolicoeur-Martineau (2025) \cite{jolicoeur2025less} chỉ ra ba nhược điểm lớn của HRM: (1) Sử dụng hai mạng nơ-ron riêng biệt (tần số cao và tần số thấp), gây dư thừa tham số; (2) Rủi ro toán học khi phụ thuộc vào Định lý Hàm ẩn (Implicit Function Theorem) với giả định đồ thị tính toán hội tụ hoàn hảo để xấp xỉ gradient; (3) Tốn kém thời gian do cơ chế dừng thích ứng yêu cầu chạy lan truyền tiến tới hai lần tại mỗi bước.
 
-Từ những hạn chế trên, Jolicoeur-Martineau (2025) đã giới thiệu kiến trúc TRM (Tiny Recursive Model) dựa trên triết lý "Sự tối giản" (Less is More). Bằng cách loại bỏ xấp xỉ gradient và chỉ sử dụng \textbf{duy nhất một mạng} để xử lý cả hai trạng thái $\mathbf{z}$ và $\mathbf{y}$, TRM không chỉ giảm một nửa số lượng tham số mà còn chống lại hiện tượng quá khớp (overfitting). Nghiên cứu cho thấy một mô hình TRM siêu nhỏ (khoảng 7 triệu tham số) lại đem lại khả năng tổng quát hóa vượt trội hơn cả các LLMs khổng lồ trên các tác vụ đòi hỏi tư duy đa bước.
+Từ những hạn chế trên, Jolicoeur-Martineau (2025) \cite{jolicoeur2025less} đã giới thiệu kiến trúc TRM (Tiny Recursive Model) dựa trên triết lý "Sự tối giản" (Less is More). Bằng cách loại bỏ xấp xỉ gradient và chỉ sử dụng \textbf{duy nhất một mạng} để xử lý cả hai trạng thái $\mathbf{z}$ và $\mathbf{y}$, TRM không chỉ giảm một nửa số lượng tham số mà còn chống lại hiện tượng quá khớp (overfitting). Nghiên cứu cho thấy một mô hình TRM siêu nhỏ (khoảng 7 triệu tham số) lại đem lại khả năng tổng quát hóa vượt trội hơn cả các LLMs khổng lồ trên các tác vụ đòi hỏi tư duy đa bước.
 
-\textbf{Tóm tắt đóng góp của luận văn:} Qua khảo sát các nghiên cứu, có thể thấy một bài toán chưa được giải quyết trọn vẹn trong xử lý ngôn ngữ tài chính: Các mô hình hiện tại hoặc quá tốn kém (BloombergGPT), hoặc mất khả năng tương tác (DAPT), hoặc quá cồng kềnh khi suy luận (HRM). Để lấp đầy khoảng trống này, luận văn đề xuất một \textbf{phương pháp lai (hybrid approach)}: Kế thừa ý tưởng Đọc hiểu (Cheng et al., 2024) để nạp kiến thức tài chính mà không suy giảm tương tác, đồng thời tiên phong tích hợp cơ chế Suy luận đệ quy từ mạng lưới siêu nhỏ TRM (Jolicoeur-Martineau, 2025) để giải quyết chính xác các chuỗi tính toán phức tạp với chi phí phần cứng tối thiểu.
+\textbf{Tóm tắt đóng góp của luận văn:} Qua khảo sát các nghiên cứu, có thể thấy một bài toán chưa được giải quyết trọn vẹn trong xử lý ngôn ngữ tài chính: Các mô hình hiện tại hoặc quá tốn kém (BloombergGPT) \cite{wu2023bloomberggpt}, hoặc mất khả năng tương tác (DAPT) \cite{gururangan2020don}, hoặc quá cồng kềnh khi suy luận (HRM) \cite{wang2025hierarchical}. Để lấp đầy khoảng trống này, luận văn đề xuất một \textbf{phương pháp lai (hybrid approach)}: Kế thừa ý tưởng Đọc hiểu (Cheng et al., 2023) \cite{cheng2023adapting} để nạp kiến thức tài chính mà không suy giảm tương tác, đồng thời tiên phong tích hợp cơ chế Suy luận đệ quy từ mạng lưới siêu nhỏ TRM (Jolicoeur-Martineau, 2025) \cite{jolicoeur2025less} để giải quyết chính xác các chuỗi tính toán phức tạp với chi phí phần cứng tối thiểu.
+
+\subsection{So sánh Tổng hợp các Phương pháp}
+
+Bảng~\ref{tab:method_comparison} tóm tắt ưu và nhược điểm của các hướng tiếp cận đã khảo sát, từ đó làm rõ khoảng trống nghiên cứu mà luận văn hướng đến lấp đầy.
+
+\begin{table}[htp]
+\caption{So sánh các phương pháp thích ứng miền cho LLMs trong lĩnh vực tài chính}
+\label{tab:method_comparison}
+\begin{center}
+\resizebox{\textwidth}{!}{
+\begin{tabular}{|l|p{4cm}|p{4.5cm}|c|c|}
+\hline
+\textbf{Phương pháp} & \textbf{Ưu điểm} & \textbf{Nhược điểm} & \textbf{Chi phí} & \textbf{Giữ Prompting?} \\
+\hline
+Training from scratch (BloombergGPT) & Kiến thức miền sâu, hiệu năng cao & Cần hàng trăm GPU, dữ liệu khổng lồ & 🔴 Rất cao & ✅ \\
+\hline
+DAPT (Continued Pretraining) & Tiết kiệm hơn từ đầu; tận dụng mô hình có sẵn & Catastrophic forgetting; mất năng lực instruction-following & 🟡 Trung bình & ❌ \\
+\hline
+Instruction Fine-tuning (SFT) & Tuân thủ lệnh tốt; dữ liệu gán nhãn nhỏ & Cần dữ liệu chuyên gia đắt đỏ; kém tổng quát hoá & 🟡 Trung bình & ✅ \\
+\hline
+RAG & Không sửa tham số; thông tin luôn cập nhật & Phụ thuộc retrieval; không nâng cao năng lực nội tại & 🟢 Thấp & ✅ \\
+\hline
+AdaptLLM (RC-DAPT) & Bảo toàn prompting; học qua cấu trúc hỏi--đáp & Vẫn cần mô hình nền lớn (7B); suy luận đa bước hạn chế & 🟡 Trung bình & ✅ \\
+\hline
+HRM & Suy luận đệ quy mạnh & Hai mạng riêng biệt; phụ thuộc Implicit Function Theorem & 🟡 Trung bình & ✅ \\
+\hline
+\textbf{AdaptTRM (Đề xuất)} & \textbf{Kết hợp RC-DAPT + TRM; tham số nhỏ (~7M--30M); không cần GPU lớn} & \textbf{Hạn chế trên tác vụ sinh chuỗi dài và tính toán chính xác tuyệt đối} & 🟢 \textbf{Thấp} & ✅ \\
+\hline
+\end{tabular}
+}
+\end{center}
+\end{table}
+
+Từ Bảng~\ref{tab:method_comparison}, có thể thấy rõ rằng \textbf{AdaptTRM} là phương pháp duy nhất đồng thời đạt được: (1) chi phí huấn luyện và triển khai thấp, (2) bảo toàn năng lực tương tác (prompting ability), và (3) có cơ chế suy luận đệ quy hỗ trợ các bài toán đa bước. Đây là tiền đề trực tiếp cho thiết kế kiến trúc và pipeline được trình bày chi tiết trong Chương~\ref{Chapter3}.
 
 % \section{Quy định chung}
 

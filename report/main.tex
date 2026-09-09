@@ -7,13 +7,13 @@
 % Nếu cập nhật tài liệu tham khảo, cũng cần build lại theo cách trên.
 
 \documentclass[oneside,a4paper,14pt]{extreport}
+\usepackage{pdfpages}
 
 % Font tiếng Việt
 \usepackage[T5]{fontenc}
 \usepackage[utf8]{inputenc}
-\usepackage{mathptmx} % Cài đặt font Times New Roman
 \DeclareTextSymbolDefault{\DH}{T1}
-
+\usepackage{attachfile2}
 % Tài liệu tham khảo
 %\usepackage[
 %	sorting=nty,
@@ -25,8 +25,8 @@
 \addbibresource{References/references.bib}
 %\bibliographystyle{IEEEtran}
 %\bibliography{IEEEabrv,references}
-
-
+\usepackage{tikz}
+\usetikzlibrary{positioning}
 
 \makeatletter
 \def\blx@maxline{77}
@@ -76,6 +76,9 @@
 % Bảng biểu
 \usepackage{multirow}
 \usepackage{array}
+\usepackage{multicol}
+\usepackage{booktabs}
+\usepackage{longtable}
 \newcolumntype{L}[1]{>{\raggedright\let\newline\\\arraybackslash\hspace{0pt}}m{#1}}
 \newcolumntype{C}[1]{>{\centering\let\newline\\\arraybackslash\hspace{0pt}}m{#1}}
 \newcolumntype{R}[1]{>{\raggedleft\let\newline\\\arraybackslash\hspace{0pt}}m{#1}}
@@ -85,8 +88,8 @@
 \renewcommand{\figurename}{Hình}
 \renewcommand{\tablename}{Bảng}
 \renewcommand{\contentsname}{Mục lục}
-\renewcommand{\listfigurename}{Danh sách hình}
-\renewcommand{\listtablename}{Danh sách bảng}
+\renewcommand{\listfigurename}{Danh mục hình vẽ, đồ thị}
+\renewcommand{\listtablename}{Danh mục bảng biểu}
 \renewcommand{\appendixname}{Phụ lục}
 
 
@@ -124,7 +127,8 @@
 \newcommand{\svHai}{Trần~Duy~Khang~-~22120153}
 
 \newcommand{\tenKL}{XÂY~DỰNG~MÔ~HÌNH~HỌC~SÂU TRONG LĨNH~VỰC~TÀI~CHÍNH THÔNG QUA~CÁC~MÔ~HÌNH~NGÔN~NGỮ~LỚN} % Chú ý dấu ~ trong tên khóa luận
-\newcommand{\tenGVHD}{TS. Nguyễn Tiến Huy}
+\newcommand{\tenGVHD}{TS.~Nguyễn~Tiến~Huy}
+\newcommand{\tenGVHDHai}{ThS.~Nguyễn~Trần~Duy~Minh}
 \newcommand{\tenBM}{Khoa học máy tính}
 
 \begin{document}
@@ -132,11 +136,51 @@
 \input{Title/title.tex}
 % Sasu trang Title, các bạn chèn nhận xét gủa GVHD và GVPB. Nhận xét sẽ được giáo vụ phát sau buổi bảo vệ để các bạn đóng quyển.
 
-\cleardoublepage
+\pagenumbering{roman} % Đánh số i, ii, iii, ...
 
+
+\phantomsection
+%\addcontentsline{toc}{chapter}{Lời cam đoan}
+%\include{Appendix/reassurances}
+%\include{Appendix/commitment}
+
+% \addcontentsline{toc}{chapter}{Thuyết minh chỉnh sửa đề tài}
+% \include{Appendix/edit}
+
+% \addcontentsline{toc}{chapter}{Nhận xét của GV hướng dẫn}
+% \include{Appendix/advisor}
+
+% \addcontentsline{toc}{chapter}{Nhận xét của GV phản biện}
+% \include{Appendix/reviewer}
+
+\addcontentsline{toc}{chapter}{Lời cảm ơn}
+\include{Appendix/thanks}
+
+\addcontentsline{toc}{chapter}{Đề cương chi tiết}
+\include{Appendix/proposal}
+
+% Mục lục, danh sách hình, danh sách bảng
 \addcontentsline{toc}{chapter}{Mục lục}
-
 \tableofcontents
+
+\cleardoublepage
+\addcontentsline{toc}{chapter}{\listfigurename}
+\listoffigures
+
+\cleardoublepage
+\addcontentsline{toc}{chapter}{\listtablename}
+\listoftables
+
+\cleardoublepage
+\include{Appendix/terminology}
+
+\cleardoublepage
+\include{Appendix/abbreviations}
+
+\addcontentsline{toc}{chapter}{Tóm tắt}
+\include{Appendix/summary}
+
+\clearpage
 
 \pagenumbering{arabic} % Đánh số 1, 2, 3, ...
 
@@ -151,21 +195,16 @@
 
 \include{Chapter5/chapter5}
 
-\include{Chapter6/chapter6}
 
-\include{Chapter7/chapter7}
+%\printbibliography[heading=bibintoc, title={Tài liệu tham khảo}]
+\defbibheading{mybib}[\bibname]{%
+  \chapter*{#1}% Tạo chương KHÔNG số hiệu
+  \addcontentsline{toc}{chapter}{#1}% Đẩy vào mục lục (y hệt tính năng bibintoc)
+  \phantomsection\label{refer}% Đặt nhãn "tltkhk" vào đúng tiêu đề này
+}
 
-% Công trình của tác giả (nếu không có thì comment 02 dòng dưới)
-\addcontentsline{toc}{chapter}{Danh mục công trình của tác giả}
-\include{Appendix/publish}
-
-% In tài liệu tham khảo
 \addcontentsline{toc}{chapter}{Tài liệu tham khảo}
 \printbibheading[title={Tài liệu tham khảo}]
-
-
-
-%\printbibliography
 
 \printbibliography[heading=subbibliography, title={Tiếng Việt}, keyword=Viet, resetnumbers=true]
 
@@ -173,6 +212,34 @@
 \DeclareNameAlias{default}{last-first}
 
 \printbibliography[heading=subbibliography, title={Tiếng Anh}, notkeyword=Viet, resetnumbers=4] 
+\clearpage
+\addcontentsline{toc}{chapter}{Phụ lục} % Thêm tên "Phụ lục" vào Mục lục cấp Chương
+
+\input{Chapter7/chapter7}
+
+%\include{Chapter6/chapter6}
+
+%\include{Chapter7/chapter7}
+
+%\printbibheading[heading=bibintoc, title={Tài liệu tham khảo}]
+
+
+% \printbibliography[heading=subbibliography, title={Tiếng Anh}, notkeyword=Viet]
+
+
+% Công trình của tác giả (nếu không có thì comment 02 dòng dưới)
+% \addcontentsline{toc}{chapter}{Danh mục công trình của tác giả}
+% \include{Appendix/publish}
+
+% In tài liệu tham khảo
+%\addcontentsline{toc}{chapter}{Tài liệu tham khảo}
+%\printbibheading[title={Tài liệu tham khảo}]
+
+
+
+%\printbibliography
+
+%\printbibliography[heading=subbibliography, title={Tiếng Anh}, notkeyword=Viet, resetnumbers=4] 
 % ===================================================================== %
 % CHÚ Ý: phải gán lại resetnumbers=số tài liệu tham khảo tiếng Việt + 1 %
 % ===================================================================== %
@@ -180,48 +247,26 @@
 % Phần phụ lục
 % \include{Appendix/appendix1}
 % \include{Appendix/appendix2}
-\pagenumbering{roman} % Đánh số i, ii, iii, ...
 
-
-\phantomsection
-%\addcontentsline{toc}{chapter}{Lời cam đoan}
-%\include{Appendix/reassurances}
-\include{Appendix/commitment}
-
-\addcontentsline{toc}{chapter}{Thuyết minh chỉnh sửa đề tài}
-\include{Appendix/edit}
-
-\addcontentsline{toc}{chapter}{Nhận xét của GV hướng dẫn}
-\include{Appendix/advisor}
-
-\addcontentsline{toc}{chapter}{Nhận xét của GV phản biện}
-\include{Appendix/reviewer}
-
-\addcontentsline{toc}{chapter}{Lời cảm ơn}
-\include{Appendix/thanks}
-
-\addcontentsline{toc}{chapter}{Đề cương}
-\include{Appendix/proposal}
 
 % Mục lục, danh sách hình, danh sách bảng
 
 
-%\listoffigures
-\cleardoublepage
-% \phantomsection
-\addcontentsline{toc}{chapter}{\listfigurename}
-\listoffigures
+% %\listoffigures
+% \cleardoublepage
+% % \phantomsection
+% \addcontentsline{toc}{chapter}{\listfigurename}
+% \listoffigures
 
-\cleardoublepage
-% \phantomsection
-\addcontentsline{toc}{chapter}{\listtablename}
-\listoftables
-%\listoftables
-
-\addcontentsline{toc}{chapter}{Tóm tắt}
-\include{Appendix/summary}
+% \cleardoublepage
+% % \phantomsection
+% \addcontentsline{toc}{chapter}{\listtablename}
+% \listoftables
+% %\listoftables
 
 
-\clearpage
+
+
+% \clearpage
 
 \end{document} 

@@ -4,7 +4,7 @@
 \section{Tổng kết các kết quả đạt được}
 Công trình nghiên cứu đã hoàn thành mục tiêu đề ra ban đầu: thiết kế, phát triển và đánh giá một giải pháp xử lý ngôn ngữ tự nhiên chuyên biệt cho miền tài chính thông qua sự kết hợp giữa kỹ thuật Đọc hiểu (Reading Comprehension) và kiến trúc Suy luận Đệ quy Nhỏ gọn (Tiny Recursive Model - TRM).
 
-Về mặt hiệu năng, mặc dù điểm số tuyệt đối trên một số tác vụ chưa thể vượt qua hoàn toàn các Mô hình Ngôn ngữ Lớn (LLMs) có quy mô hàng tỷ tham số như LLaMA 7B hay AdaptLLM 7B, kiến trúc TRM (đặc biệt là phiên bản v6) đã cho thấy những kết quả vô cùng hứa hẹn. Đáng chú ý nhất, trên các tác vụ phân loại đa lớp mang tính chuyên sâu như phân tích cảm xúc (FiQA\_SA đạt 48.2\%) và phân loại tiêu đề tin tức (Headline đạt 62.6\%), mô hình siêu nhỏ với chưa tới 30 triệu tham số đã chứng minh khả năng bám đuổi sát sao và tiệm cận với hiệu năng của MobiLlama 1B (lần lượt đạt 56.1\% và 66.6\%) cũng như các mô hình ngôn ngữ khác đang có mặt trên thị trường.
+Về mặt hiệu năng, mặc dù điểm số tuyệt đối trên một số tác vụ chưa thể vượt qua hoàn toàn các Mô hình Ngôn ngữ Lớn (LLMs) có quy mô hàng tỷ tham số như LLaMA 7B hay AdaptLLM 7B, kiến trúc AdaptTRM (đặc biệt là phiên bản v6) đã cho thấy những kết quả vô cùng hứa hẹn. Đáng chú ý nhất, trên các tác vụ phân loại đa lớp mang tính chuyên sâu như phân tích cảm xúc (FiQA\_SA đạt 48.2\%) và phân loại tiêu đề tin tức (Headline đạt 62.6\%), mô hình siêu nhỏ với chưa tới 30 triệu tham số đã chứng minh khả năng bám đuổi sát sao và tiệm cận với hiệu năng của MobiLlama 1B (lần lượt đạt 56.1\% và 66.6\%) cũng như các mô hình ngôn ngữ khác đang có mặt trên thị trường.
 
 Thành công lớn nhất và cũng là giá trị cốt lõi của phương pháp đề xuất nằm ở \textbf{lợi thế tuyệt đối về mặt tiết kiệm tài nguyên}. Bằng cách tận dụng cơ chế Suy luận Đệ quy kết hợp với Giám sát Sâu (Deep Supervision) và cổng phân phối MoA, mô hình có khả năng thực hiện tư duy đa bước để tự tinh chỉnh dự đoán mà không cần lưu trữ một đồ thị tính toán khổng lồ. Việc thu nhỏ quy mô mô hình xuống mức cực kỳ khiêm tốn nhưng vẫn giải quyết được các bài toán nhận thức khó đã minh chứng cho giả thuyết: \textit{một kiến trúc thông minh có khả năng bù đắp một phần cho sự thiếu hụt về số lượng tham số phần cứng thô}. Điều này mở ra cơ hội to lớn cho việc triển khai AI tài chính cục bộ (on-premise) hoặc trên các thiết bị biên (edge devices) của các tổ chức, doanh nghiệp quy mô vừa và nhỏ, nơi chi phí duy trì hệ thống GPU khổng lồ là một rào cản bất khả thi.
 
@@ -17,11 +17,11 @@ Bên cạnh những kết quả tích cực, thực nghiệm cũng chỉ ra mộ
 \end{itemize}
 
 \section{Định hướng phát triển tương lai}
-Những hạn chế hiện tại chính là cơ sở vững chắc để vạch ra các hướng cải tiến kế tiếp nhằm tối ưu hóa triệt để kiến trúc TRM:
+Những hạn chế hiện tại chính là cơ sở vững chắc để vạch ra các hướng cải tiến kế tiếp nhằm tối ưu hóa triệt để kiến trúc AdaptTRM:
 \begin{enumerate}
     \item \textbf{Kết hợp khả năng sử dụng công cụ (Tool-Use / Agentic AI):} Thay vì bắt buộc mô hình tự học thuộc các phép tính toán học phức tạp, có thể huấn luyện mô hình đóng vai trò làm tác tử (agent) sinh ra các lệnh gọi hàm (API calls) để tương tác với máy tính điện tử bên ngoài. Điều này sẽ giải quyết triệt để vấn đề độ chính xác trên tác vụ tính toán ConvFinQA.
     \item \textbf{Tích hợp Truy xuất Tăng cường Sinh văn bản (RAG):} Bổ sung cơ chế truy xuất thông tin từ cơ sở dữ liệu tri thức tài chính thời gian thực giúp mô hình nhỏ không cần phải ghi nhớ mọi thực thể, giảm tải gánh nặng cho không gian biểu diễn từ vựng, từ đó cải thiện đáng kể điểm số NER.
     \item \textbf{Cải tiến mô-đun MoA định tuyến động (Dynamic Routing):} Nghiên cứu áp dụng các cơ chế định tuyến (router) phức tạp hơn nhằm phân luồng hiệu quả tín hiệu gradient từ các tác vụ khác nhau, giảm thiểu xung đột giữa các bài toán sinh văn bản và bài toán phân loại đa lớp.
 \end{enumerate}
 
-Tóm lại, đề tài đã đặt một nền móng vững chắc cho hướng đi tối ưu hóa kiến trúc mạng để giải quyết bài toán tài nguyên. Sự thành công bước đầu của TRM mở ra kỳ vọng về một thế hệ mô hình ngôn ngữ chuyên biệt: \textit{nhỏ gọn, hiệu quả cao, chi phí thấp, và có khả năng giải trình logic rõ ràng}.
+Tóm lại, đề tài đã đặt một nền móng vững chắc cho hướng đi tối ưu hóa kiến trúc mạng để giải quyết bài toán tài nguyên. Sự thành công bước đầu của AdaptTRM mở ra kỳ vọng về một thế hệ mô hình ngôn ngữ chuyên biệt: \textit{nhỏ gọn, hiệu quả cao, chi phí thấp, và có khả năng giải trình logic rõ ràng}.

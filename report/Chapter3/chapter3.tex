@@ -3,7 +3,7 @@
 
 \section{Cơ sở lý thuyết}
 
-Phần này trình bày các nền tảng lý thuyết cốt lõi được ứng dụng trực tiếp trong kiến trúc Tiny Recursive Model (TRM) và luồng xử lý (pipeline) của đề tài. Mỗi thành phần lý thuyết dưới đây đều có cài đặt tương ứng trong mã nguồn và đóng vai trò thiết yếu trong việc đảm bảo hiệu năng của mô hình. Cụ thể như sau:
+Phần này trình bày các nền tảng lý thuyết cốt lõi được ứng dụng trực tiếp trong kiến trúc Adapting Tiny Recursive Model (AdaptTRM) và luồng xử lý (pipeline) của đề tài. Mỗi thành phần lý thuyết dưới đây đều có cài đặt tương ứng trong mã nguồn và đóng vai trò thiết yếu trong việc đảm bảo hiệu năng của mô hình. Cụ thể như sau:
 \begin{itemize}
     \item \textbf{RMSNorm} và \textbf{RoPE} đảm bảo biểu diễn đặc trưng ổn định và mã hóa vị trí tương đối chính xác, giúp mô hình hội tụ nhanh ngay cả khi có số lượng tham số nhỏ.
     \item \textbf{SwiGLU} tăng cường tính phi tuyến và khả năng biểu diễn của Mạng truyền thẳng (FFN) mà không làm tăng quá mức chi phí tính toán.
@@ -12,10 +12,10 @@ Phần này trình bày các nền tảng lý thuyết cốt lõi được ứng
 \end{itemize}
 
 \subsection{Tổng quan Kiến trúc Tổng thể (Architecture Overview)}
-Trước khi đi sâu vào chi tiết toán học của từng thành phần, cấu trúc luồng dữ liệu (data flow) và cách các khối (building blocks) kết nối với nhau trong kiến trúc Tiny Recursive Model (TRM) được thiết kế theo một quy trình chặt chẽ:
+Trước khi đi sâu vào chi tiết toán học của từng thành phần, cấu trúc luồng dữ liệu (data flow) và cách các khối (building blocks) kết nối với nhau trong kiến trúc Adapting Tiny Recursive Model (AdaptTRM) được thiết kế theo một quy trình chặt chẽ:
 \begin{enumerate}
     \item \textbf{Đầu vào (Input Layer):} Văn bản đầu vào được mã hóa thành các token, sau đó đi qua lớp nhúng từ vựng (Token Embedding) và nhúng vị trí (Position Embedding) để tạo ra các biểu diễn vector ban đầu. Nếu văn bản chứa các giá trị số (numerical values), chúng sẽ được trích xuất riêng và xử lý qua \textbf{Numerical Projector}.
-    \item \textbf{Khởi tạo Trạng thái (State Initialization):} Khác với các mạng truyền thẳng thông thường, TRM khởi tạo hai không gian trạng thái song song: trạng thái suy luận $\mathbf{z}$ (để tư duy) và trạng thái dự đoán $\mathbf{y}$ (bản nháp câu trả lời).
+    \item \textbf{Khởi tạo Trạng thái (State Initialization):} Khác với các mạng truyền thẳng thông thường, AdaptTRM khởi tạo hai không gian trạng thái song song: trạng thái suy luận $\mathbf{z}$ (để tư duy) và trạng thái dự đoán $\mathbf{y}$ (bản nháp câu trả lời).
     \item \textbf{Vòng lặp Đệ quy (Recursive Mechanism):} Đây là "trái tim" của mô hình. Các trạng thái $\mathbf{z}$ và $\mathbf{y}$ liên tục được truyền qua \textit{cùng một} mạng Transformer (weight sharing) lặp đi lặp lại nhiều lần (gọi là các cycles). Ở mỗi vòng lặp, thông tin số học được bơm vào $\mathbf{z}$ thông qua \textbf{Numerical Fusion}.
     \item \textbf{Bên trong khối Transformer (Building Block):} Khi dữ liệu đi vào khối Transformer, nó tuần tự đi qua lớp tiền chuẩn hóa \textbf{RMSNorm}, mã hóa vị trí \textbf{RoPE}, và cơ chế \textbf{Tự Chú ý (Self-Attention)}. Sau đó, nó đi qua hàm kích hoạt \textbf{SwiGLU}. Để kiểm soát độ sâu khi lặp lại nhiều lần, \textbf{DeepNorm} và \textbf{LayerDrop} được áp dụng ở các kết nối tắt (residual connections). Cuối cùng, tín hiệu được định tuyến qua cổng \textbf{Mixture-of-Adapters (MoA)} để điều chỉnh chuyên biệt cho từng loại tác vụ (NER, FPB, v.v.).
     \item \textbf{Đầu ra (Output Layer):} Ở chu kỳ đệ quy cuối cùng, trạng thái dự đoán $\mathbf{y}$ được chiếu qua lớp Linear Head (chia sẻ trọng số với lớp Embedding ban đầu) để tính toán phân phối xác suất từ vựng, từ đó sinh ra câu trả lời cuối cùng.
@@ -24,11 +24,11 @@ Trước khi đi sâu vào chi tiết toán học của từng thành phần, c�
 \subsection{Luồng xử lý từ Input đến Output}
 \label{sec:pipeline_flow}
 
-Hệ thống Tiny Recursive Model (TRM) được mô tả chi tiết trong Hình~\ref{fig:trm_arch_diagram}, trong đó hình minh họa cụ thể với bài toán tài chính. Các thành phần được phân biệt bằng hệ thống màu có nguyên tắc: các khối \textit{Đầu vào/Đầu ra} (Input/Output) cùng màu xanh dương, các lớp \textit{Embedding} cùng màu xanh lá, các lớp bên trong \textit{Transformer Block} cùng màu đỏ, các kỹ thuật \textit{Regularization} (DeepNorm, LayerDrop) màu tím, các module \textit{Adapter/Numerical} (MoA, Numerical Fusion) màu nâu, và các khối \textit{Quản lý trạng thái} (State) màu cam. Luồng dữ liệu (data flow) đi từ đầu vào tới đầu ra được thực hiện qua các bước sau:
+Hệ thống Adapting Tiny Recursive Model (AdaptTRM) được mô tả chi tiết trong Hình~\ref{fig:trm_arch_diagram}, trong đó hình minh họa cụ thể với bài toán tài chính. Các thành phần được phân biệt bằng hệ thống màu có nguyên tắc: các khối \textit{Đầu vào/Đầu ra} (Input/Output) cùng màu xanh dương, các lớp \textit{Embedding} cùng màu xanh lá, các lớp bên trong \textit{Transformer Block} cùng màu đỏ, các kỹ thuật \textit{Regularization} (DeepNorm, LayerDrop) màu tím, các module \textit{Adapter/Numerical} (MoA, Numerical Fusion) màu nâu, và các khối \textit{Quản lý trạng thái} (State) màu cam. Luồng dữ liệu (data flow) đi từ đầu vào tới đầu ra được thực hiện qua các bước sau:
 
 \begin{enumerate}
   \item \textbf{Tiền xử lý và Embedding (Input Layer):} Văn bản đầu vào được token hoá, sau đó đưa qua lớp Token Embedding và Position Embedding để tạo ra biểu diễn tensor $\mathbf{x}$. Nếu dữ liệu có chứa các giá trị số (numerical values), chúng sẽ được trích xuất riêng và đi qua khối \textbf{Numerical Projector} để tạo ra embedding số $\mathbf{n}$. Ví dụ: với văn bản tài chính đầu vào là ``Operating profit fell to EUR 31.1 mn from EUR 37.1 mn'', hệ thống sẽ mã hóa phần văn bản tự nhiên thành $\mathbf{x}$, đồng thời các con số ``31.1, 37.1'' được chiếu qua lớp Dense kết hợp hàm kích hoạt SiLU để tạo ra đặc trưng số $\mathbf{n}$.
-  \item \textbf{Khởi tạo trạng thái (State Initialization):} Khác với các mạng truyền thẳng, TRM khởi tạo hai không gian trạng thái song song: trạng thái suy luận $\mathbf{z}_0$ và trạng thái dự đoán $\mathbf{y}_0$. Cả hai được sinh ngẫu nhiên từ đầu.
+  \item \textbf{Khởi tạo trạng thái (State Initialization):} Khác với các mạng truyền thẳng, AdaptTRM khởi tạo hai không gian trạng thái song song: trạng thái suy luận $\mathbf{z}_0$ và trạng thái dự đoán $\mathbf{y}_0$. Cả hai được sinh ngẫu nhiên từ đầu.
   \item \textbf{Vòng lặp đệ quy (Recursive Processing):} Quá trình đệ quy được thiết kế tinh gọn và mô phỏng lại cách con người suy luận, gồm hai cấp độ lặp chính (được biểu diễn bằng khối trung tâm trong Hình~\ref{fig:trm_arch_diagram}):
     \begin{enumerate}
       \item \textbf{Cập nhật suy luận ẩn ($m$ lần):} Tại mỗi bước, mô hình nhận đầu vào $\mathbf{x}$, vector đặc trưng số $\mathbf{n}$, trạng thái dự đoán $\mathbf{y}$ và trạng thái suy luận $\mathbf{z}$ hiện tại. Thông tin này được đưa qua khối \textbf{Shared Transformer Block} để cập nhật lại $\mathbf{z}$. Quá trình này lặp lại $m$ lần (latent recursions) nhằm suy luận sâu hơn về ngữ cảnh bài toán.
@@ -38,8 +38,8 @@ Hệ thống Tiny Recursive Model (TRM) được mô tả chi tiết trong Hình
     Tổng số lần mô hình xử lý qua khối Transformer là $M = n \times (m + 1)$ lần (interactions), tạo ra một mạng có độ sâu hiệu dụng cực lớn mà chỉ sử dụng một bộ tham số duy nhất.
 \begin{figure}[htp]
   \centering
-  \includegraphics[width=0.95\textwidth]{trm_arch_scientific.png}
-  \caption{Kiến trúc và pipeline huấn luyện của Tiny Recursive Model (TRM) áp dụng cho bài toán tài chính. Quá trình xử lý đệ quy được chia thành $m$ vòng lặp cập nhật trạng thái suy luận ẩn (latent reasoning) và $n$ chu kỳ cải thiện tổng thể (deep supervision), mô phỏng cơ chế suy luận tuần tự. Thanh dưới cùng mô tả cấu hình huấn luyện chi tiết.}
+  \includegraphics[width=0.95\textwidth]{images/trm_arch_scientific.png}
+  \caption{Kiến trúc và pipeline huấn luyện của Adapting Tiny Recursive Model (AdaptTRM) áp dụng cho bài toán tài chính. Quá trình xử lý đệ quy được chia thành $m$ vòng lặp cập nhật trạng thái suy luận ẩn (latent reasoning) và $n$ chu kỳ cải thiện tổng thể (deep supervision), mô phỏng cơ chế suy luận tuần tự. Thanh dưới cùng mô tả cấu hình huấn luyện chi tiết.}
   \label{fig:trm_arch_diagram}
 \end{figure}
   \item \textbf{Đầu ra (Output Layer):} Sau khi hoàn tất toàn bộ $M = n \times (m+1)$ vòng lặp đệ quy, trạng thái dự đoán $\mathbf{y}$ cuối cùng (Final $\mathbf{y}$) sẽ được đưa qua lớp Linear Head (chia sẻ trọng số với lớp Token Embedding) để tính toán phân phối xác suất từ vựng (Vocabulary Probability Distribution). Văn bản đầu ra được sinh theo cơ chế tự hồi quy (autoregressive generation), trong đó mỗi token mới được sinh dựa trên toàn bộ chuỗi token trước đó. Phụ thuộc vào từng tác vụ tài chính cụ thể, hệ thống sẽ trả về các kết quả khác nhau. Ví dụ: với câu đầu vào mang tính tiêu cực ở trên, nếu áp dụng bài toán phân loại cảm xúc (FPB), đầu ra sinh ra sẽ là nhãn ``negative''; với bài toán nhận diện thực thể (NER), hệ thống sẽ trích xuất các tổ chức dưới dạng ``SEC (org), Tesla (org)''; và đối với bài toán hỏi--đáp tính toán (ConvFinQA), mô hình sẽ sinh ra phương trình toán học tương ứng như ``$100 + 150 = 250$''.
@@ -121,7 +121,7 @@ Trong cài đặt thực tế, lớp \texttt{RotaryEmbedding} tính trước (pr
 \noindent trong đó $\text{rotate\_half}(\mathbf{q})$ hoán đổi và đảo dấu nửa sau của vector đặc trưng: $[x_1, x_2, \ldots, x_{d/2}, x_{d/2+1}, \ldots, x_d] \rightarrow [-x_{d/2+1}, \ldots, -x_d, x_1, \ldots, x_{d/2}]$.
 
 \subsection{Hàm kích hoạt Swish kết hợp Cổng Tuyến tính (SwiGLU)}
-Khối Mạng truyền thẳng (Feed-Forward Network -- FFN) trong mỗi lớp Transformer của TRM sử dụng hàm kích hoạt SwiGLU, một biến thể hiệu quả của kiến trúc Gated Linear Unit (GLU) được đề xuất bởi Shazeer (2020) và được áp dụng rộng rãi trong các mô hình ngôn ngữ lớn hiện đại như LLaMA, PaLM và Gemma. SwiGLU kết hợp hàm kích hoạt Swish (còn gọi là SiLU -- Sigmoid Linear Unit) với cơ chế cổng (gating mechanism), cho phép mạng tự động điều chỉnh lượng thông tin được truyền qua:
+Khối Mạng truyền thẳng (Feed-Forward Network -- FFN) trong mỗi lớp Transformer của AdaptTRM sử dụng hàm kích hoạt SwiGLU, một biến thể hiệu quả của kiến trúc Gated Linear Unit (GLU) được đề xuất bởi Shazeer (2020) và được áp dụng rộng rãi trong các mô hình ngôn ngữ lớn hiện đại như LLaMA, PaLM và Gemma. SwiGLU kết hợp hàm kích hoạt Swish (còn gọi là SiLU -- Sigmoid Linear Unit) với cơ chế cổng (gating mechanism), cho phép mạng tự động điều chỉnh lượng thông tin được truyền qua:
 
 \begin{equation} \label{eq:swiglu}
 \text{SwiGLU}(\mathbf{x}) = \mathbf{W}_2 \Big( \underbrace{\text{SiLU}(\mathbf{W}_1 \mathbf{x})}_{\text{nhánh kích hoạt}} \odot \underbrace{\mathbf{W}_3 \mathbf{x}}_{\text{nhánh cổng}} \Big)
@@ -138,7 +138,7 @@ Khối Mạng truyền thẳng (Feed-Forward Network -- FFN) trong mỗi lớp T
 Trong cài đặt, chiều ẩn được xác định theo chuẩn của LLaMA: $d_{\text{ff}} = \lfloor \frac{8}{3} \times d \rfloor$. Với $d = 384$, ta có $d_{\text{ff}} = 1024$. Tất cả các ma trận tuyến tính trong SwiGLU đều không sử dụng bias (\texttt{bias=False}) nhằm giảm tổng số lượng tham số. So với FFN truyền thống sử dụng ReLU (chỉ có hai ma trận $\mathbf{W}_1, \mathbf{W}_2$), SwiGLU sử dụng ba ma trận nhưng với chiều ẩn nhỏ hơn ($\frac{8}{3}d$ thay vì $4d$), qua đó giữ tổng số tham số gần tương đương trong khi cung cấp khả năng biểu diễn phi tuyến phong phú hơn.
 
 \subsection{Cơ chế Tự Chú ý Nhân quả Đa đầu (Multi-Head Causal Self-Attention)}
-Thành phần trung tâm của mỗi lớp Transformer trong TRM là cơ chế Tự Chú ý Nhân quả Đa đầu (Multi-Head Causal Self-Attention). Cơ chế này cho phép mỗi token trong chuỗi tập hợp (aggregate) thông tin từ tất cả các token trước nó, nhưng không từ các token phía sau, thông qua một ma trận che phủ nhân quả (causal mask). Đây là yêu cầu bắt buộc cho mô hình ngôn ngữ tự hồi quy (autoregressive language model).
+Thành phần trung tâm của mỗi lớp Transformer trong AdaptTRM là cơ chế Tự Chú ý Nhân quả Đa đầu (Multi-Head Causal Self-Attention). Cơ chế này cho phép mỗi token trong chuỗi tập hợp (aggregate) thông tin từ tất cả các token trước nó, nhưng không từ các token phía sau, thông qua một ma trận che phủ nhân quả (causal mask). Đây là yêu cầu bắt buộc cho mô hình ngôn ngữ tự hồi quy (autoregressive language model).
 
 Cụ thể, với đầu vào $\mathbf{X} \in \mathbb{R}^{B \times T \times d}$ (batch $B$, chiều dài chuỗi $T$, chiều đặc trưng $d$), cơ chế hoạt động theo các bước sau:
 
@@ -200,7 +200,7 @@ LayerDrop hoạt động như một dạng chính quy hóa (regularization) mạ
 \subsection{Khối Transformer tổng hợp (TransformerBlock)}
 \label{subsec:transformer_block}
 
-Mỗi lớp Transformer trong TRM kết hợp tất cả các thành phần trên thành một khối xử lý hoàn chỉnh. Mã giả (pseudocode) cho luồng xử lý qua một khối \texttt{TransformerBlock} được trình bày trong Thuật toán~\ref{alg:transformer_block}.
+Mỗi lớp Transformer trong AdaptTRM kết hợp tất cả các thành phần trên thành một khối xử lý hoàn chỉnh. Mã giả (pseudocode) cho luồng xử lý qua một khối \texttt{TransformerBlock} được trình bày trong Thuật toán~\ref{alg:transformer_block}.
 
 \begin{algorithm}[htp]
 \caption{TransformerBlock -- Luồng xử lý qua một lớp Transformer}\label{alg:transformer_block}
@@ -282,7 +282,7 @@ Quá trình trích xuất giá trị số từ chuỗi token được thực hi�
 \subsection{Suy luận Đệ quy (Recursive Reasoning)}
 \label{subsec:recursive_reasoning}
 
-Điểm khác biệt cốt lõi và cũng là đóng góp kiến trúc quan trọng nhất của TRM so với các mô hình Transformer thông thường nằm ở cơ chế suy luận đệ quy (recursive reasoning). Thay vì truyền dữ liệu qua mạng lan truyền tiến (feed-forward) một lần duy nhất rồi đưa ra dự đoán, TRM duy trì và liên tục tinh chỉnh hai không gian trạng thái qua nhiều vòng lặp:
+Điểm khác biệt cốt lõi và cũng là đóng góp kiến trúc quan trọng nhất của AdaptTRM so với các mô hình Transformer thông thường nằm ở cơ chế suy luận đệ quy (recursive reasoning). Thay vì truyền dữ liệu qua mạng lan truyền tiến (feed-forward) một lần duy nhất rồi đưa ra dự đoán, AdaptTRM duy trì và liên tục tinh chỉnh hai không gian trạng thái qua nhiều vòng lặp:
 
 \begin{itemize}
     \item $\mathbf{z} \in \mathbb{R}^{B \times T \times d}$: \textbf{Trạng thái suy luận ẩn} (latent reasoning state). Vector này mã hóa quá trình ``tư duy nội tại'' của mô hình, tương tự như bộ nhớ làm việc (working memory) trong lý thuyết nhận thức. $\mathbf{z}$ được khởi tạo từ tham số học được $\mathbf{z}_0$ (kích thước $[1, 1, d]$, mở rộng thành $[B, T, d]$).
@@ -324,12 +324,12 @@ Các điểm then chốt trong thiết kế cơ chế đệ quy:
 \subsection{Giám sát Sâu và Vòng lặp Huấn luyện (Deep Supervision \& Training Loop)}
 \label{subsec:deep_supervision}
 
-Quá trình huấn luyện TRM sử dụng kỹ thuật Giám sát Sâu (Deep Supervision) kết hợp với phép toán ngắt luồng đạo hàm (\texttt{detach()}) để giải quyết hai thách thức chính của mô hình đệ quy: (1) bùng nổ gradient khi lan truyền ngược qua nhiều vòng lặp, và (2) tiêu thụ bộ nhớ GPU vô hạn khi lưu đồ thị tính toán cho toàn bộ chuỗi đệ quy.
+Quá trình huấn luyện AdaptTRM sử dụng kỹ thuật Giám sát Sâu (Deep Supervision) kết hợp với phép toán ngắt luồng đạo hàm (\texttt{detach()}) để giải quyết hai thách thức chính của mô hình đệ quy: (1) bùng nổ gradient khi lan truyền ngược qua nhiều vòng lặp, và (2) tiêu thụ bộ nhớ GPU vô hạn khi lưu đồ thị tính toán cho toàn bộ chuỗi đệ quy.
 
 Thuật toán~\ref{alg:deep_supervision} mô tả chi tiết quá trình forward pass khi huấn luyện.
 
 \begin{algorithm}[htp]
-\caption{DeepSupervision -- Forward pass huấn luyện TRM}\label{alg:deep_supervision}
+\caption{DeepSupervision -- Forward pass huấn luyện AdaptTRM}\label{alg:deep_supervision}
 \begin{algorithmic}[1]
 \Procedure{ForwardTrain}{$\texttt{input\_ids}, \texttt{targets}, S, C$}
 \State \textbf{Input:} Chuỗi token đầu vào, nhãn mục tiêu, $S$ bước giám sát, $C$ chu kỳ cải thiện
@@ -379,11 +379,11 @@ Chiến lược ``chỉ giám sát chu kỳ cuối cùng'' (dòng 15--22) là ch
 Thuật toán~\ref{alg:training_loop} mô tả vòng lặp huấn luyện tổng thể, bao gồm chiến lược tối ưu hóa, lịch trình tốc độ học, và cơ chế dừng sớm.
 
 \begin{algorithm}[htp]
-\caption{TrainingLoop -- Vòng lặp huấn luyện TRM}\label{alg:training_loop}
+\caption{TrainingLoop -- Vòng lặp huấn luyện AdaptTRM}\label{alg:training_loop}
 \begin{algorithmic}[1]
-\Procedure{TrainTRM}{$\mathcal{D}_{\text{train}}, E_{\max}, \eta_0, T_w$}
+\Procedure{TrainAdaptTRM}{$\mathcal{D}_{\text{train}}, E_{\max}, \eta_0, T_w$}
 \State \textbf{Input:} Tập dữ liệu $\mathcal{D}_{\text{train}}$, số epoch tối đa $E_{\max}$, tốc độ học $\eta_0$, bước warmup $T_w$
-\State Khởi tạo mô hình TRM $\theta$ với trọng số ngẫu nhiên
+\State Khởi tạo mô hình AdaptTRM $\theta$ với trọng số ngẫu nhiên
 \State Khởi tạo AdamW optimizer với weight decay $= 0.01$
 \State $t \gets 0$, $\mathcal{L}_{\text{best}} \gets +\infty$, $\text{patience\_count} \gets 0$
 \For{$\text{epoch} \gets 1 \textbf{ to } E_{\max}$}
@@ -485,7 +485,7 @@ Cụ thể, hệ thống thực hiện các bước sau:
 \subsection{Giai đoạn 2: Huấn luyện Tinh chỉnh có Giám sát (Supervised Fine-Tuning)}
 \label{subsec:phase2}
 
-Giai đoạn huấn luyện được quản lý bởi tập tin \texttt{train.py} với cấu hình Hydra tại \texttt{configs/train.yaml}. Toàn bộ kiến trúc mô hình TRM đã được trình bày chi tiết tại Mục~\ref{subsec:transformer_block}--\ref{subsec:deep_supervision}. Phần này tập trung vào cách dữ liệu được chuẩn bị cho quá trình huấn luyện.
+Giai đoạn huấn luyện được quản lý bởi tập tin \texttt{train.py} với cấu hình Hydra tại \texttt{configs/train.yaml}. Toàn bộ kiến trúc mô hình AdaptTRM đã được trình bày chi tiết tại Mục~\ref{subsec:transformer_block}--\ref{subsec:deep_supervision}. Phần này tập trung vào cách dữ liệu được chuẩn bị cho quá trình huấn luyện.
 
 \subsubsection{Chuẩn bị dữ liệu huấn luyện}
 Lớp \texttt{TrainDatasetReader} (trong \texttt{src/dataset\_readers/train\_dsr.py}) chịu trách nhiệm chuyển đổi dữ liệu thô từ bộ ngữ liệu \texttt{AdaptLLM/finance-tasks} thành các chuỗi huấn luyện phù hợp cho mô hình ngôn ngữ nhân quả (causal language model). Hai chiến lược xây dựng mẫu huấn luyện được triển khai:
@@ -503,7 +503,7 @@ Tất cả năm tác vụ tài chính (NER, FPB, FiQA\_SA, Headline, ConvFinQA) 
 Bảng~\ref{tab:hyperparams} tóm tắt toàn bộ các siêu tham số quan trọng được sử dụng trong quá trình huấn luyện.
 
 \begin{table}[ht]
-\caption{Tóm tắt siêu tham số huấn luyện TRM}
+\caption{Tóm tắt siêu tham số huấn luyện AdaptTRM}
 \label{tab:hyperparams}
 \begin{center}
 \begin{tabular}{ |l|l|p{6cm}| }
@@ -621,7 +621,7 @@ Khi huấn luyện trên dữ liệu tài chính chưa gán nhãn, hệ thống 
         \item \textbf{Output (Mô hình sinh ra):} \textit{"100 + 150 = 250"}
     \end{itemize}
 \end{itemize}
-Việc bắt buộc sinh ra phương trình một cách tường minh kết hợp với module \textbf{Numerical Projector} giúp TRM tận dụng trạng thái \textit{suy luận đệ quy ẩn (latent reasoning)} để thực hiện tính toán từng bước một cách chuẩn xác, thay vì chỉ học vẹt các con số.
+Việc bắt buộc sinh ra phương trình một cách tường minh kết hợp với module \textbf{Numerical Projector} giúp AdaptTRM tận dụng trạng thái \textit{suy luận đệ quy ẩn (latent reasoning)} để thực hiện tính toán từng bước một cách chuẩn xác, thay vì chỉ học vẹt các con số.
 
 
 \section{Đối tượng nghiên cứu}
@@ -629,7 +629,7 @@ Việc bắt buộc sinh ra phương trình một cách tường minh kết hợ
 
 Đối tượng nghiên cứu chính của đề tài bao gồm hai thành phần song hành:
 
-\textbf{Đối tượng 1 -- Kiến trúc mô hình:} Mô hình Suy luận Đệ quy Nhỏ gọn TinyRecursiveModel, một kiến trúc mạng nơ-ron sâu dựa trên nền tảng Transformer được thiết kế chuyên biệt cho bài toán suy luận đệ quy trong xử lý ngôn ngữ tự nhiên. Mô hình có tổng cộng khoảng 7 triệu tham số với cấu hình: chiều ẩn $d = 384$, số head $n_h = 6$, số lớp Transformer hiệu dụng $N_{\text{eff}} = 6$, số vòng lặp ẩn $R = 3$, số chu kỳ cải thiện $C = 3$.
+\textbf{Đối tượng 1 -- Kiến trúc mô hình:} Mô hình Suy luận Đệ quy Nhỏ gọn Adapting Tiny Recursive Model , một kiến trúc mạng nơ-ron sâu dựa trên nền tảng Transformer được thiết kế chuyên biệt cho bài toán suy luận đệ quy trong xử lý ngôn ngữ tự nhiên. Mô hình có tổng cộng khoảng 7 triệu tham số với cấu hình: chiều ẩn $d = 384$, số head $n_h = 6$, số lớp Transformer hiệu dụng $N_{\text{eff}} = 6$, số vòng lặp ẩn $R = 3$, số chu kỳ cải thiện $C = 3$.
 
 \textbf{Đối tượng 2 -- Pipeline xử lý dữ liệu:} Hệ thống chuyển đổi và huấn luyện end-to-end, bao gồm module chuyển đổi văn bản thô thành đọc hiểu (\texttt{raw2read.py}), module huấn luyện tinh chỉnh có giám sát đa tác vụ (\texttt{train.py}), và module đánh giá tự động (\texttt{inference.py}). Toàn bộ pipeline được thiết kế để hoạt động trên năm bộ ngữ liệu tài chính chuẩn từ bộ dữ liệu \texttt{AdaptLLM/finance-tasks}.
 
@@ -652,7 +652,7 @@ Toàn bộ thực nghiệm được thực hiện trên nền tảng đám mây 
     \item \textbf{Ngôn ngữ lập trình:} Python 3.10+.
     \item \textbf{Framework học sâu:} PyTorch 2.x với hỗ trợ CUDA, bao gồm \texttt{torch.nn}, \texttt{torch.nn.functional}, và \texttt{torch.utils.checkpoint} cho gradient checkpointing.
     \item \textbf{Thư viện NLP:} HuggingFace Transformers (cung cấp tokenizer GPT-2, \texttt{AutoTokenizer}, \texttt{StoppingCriteria}), HuggingFace Datasets (tải bộ dữ liệu \texttt{AdaptLLM/finance-tasks} qua \texttt{load\_dataset}).
-    \item \textbf{Huấn luyện phân tán:} HuggingFace Accelerate (hỗ trợ mixed precision FP16, gradient accumulation, và phân phối dữ liệu qua nhiều GPU).
+    \item \textbf{Huấn luyện:} HuggingFace Accelerate (hỗ trợ mixed precision FP16, gradient accumulation, và phân phối dữ liệu qua nhiều GPU).
     \item \textbf{Quản lý cấu hình:} Hydra (Facebook Research) cho quản lý cấu hình thực nghiệm dạng YAML, hỗ trợ ghi đè tham số từ dòng lệnh.
     \item \textbf{Thư viện đánh giá:} scikit-learn (\texttt{f1\_score} cho weighted F1, micro F1), \texttt{nereval} (đánh giá NER ở cấp thực thể), \texttt{absl-py} (logging).
     \item \textbf{Tiền xử lý dữ liệu:} \texttt{pySBD} (phân đoạn câu), \texttt{SentencePiece} (phân tách từ vựng cho module chuyển đổi đọc hiểu).
@@ -734,11 +734,11 @@ Tất cả các điểm số (scores) được báo cáo dưới dạng phần t
 \section{Phân tích Toán học và Kỹ thuật Chuyên sâu}
 \label{sec:in_depth_math}
 
-Để minh chứng cho khả năng hoạt động hiệu quả của kiến trúc TinyRecursiveModel dù bị giới hạn nghiêm ngặt về số lượng tham số (chỉ khoảng 7 triệu tham số), phần này sẽ trình bày một cách tường minh các cơ sở toán học và những định lý nền tảng đằng sau các quyết định thiết kế kiến trúc, thuật toán tối ưu hóa và các phương pháp đánh giá của mô hình.
+Để minh chứng cho khả năng hoạt động hiệu quả của kiến trúc Adapting Tiny Recursive Model  dù bị giới hạn nghiêm ngặt về số lượng tham số (chỉ khoảng 7 triệu tham số), phần này sẽ trình bày một cách tường minh các cơ sở toán học và những định lý nền tảng đằng sau các quyết định thiết kế kiến trúc, thuật toán tối ưu hóa và các phương pháp đánh giá của mô hình.
 
 \subsection{Hệ động lực học và Phương trình Vi phân Thường (ODE) trong Cơ chế Đệ quy}
 
-Kiến trúc đệ quy của TRM không đơn thuần là sự chia sẻ trọng số (weight sharing) giữa các lớp nhằm tiết kiệm bộ nhớ, mà bản chất của nó có sự tương đồng sâu sắc với lý thuyết hệ động lực học (dynamical systems) và các mô hình không gian trạng thái liên tục (continuous state-space models). 
+Kiến trúc đệ quy của AdaptTRM không đơn thuần là sự chia sẻ trọng số (weight sharing) giữa các lớp nhằm tiết kiệm bộ nhớ, mà bản chất của nó có sự tương đồng sâu sắc với lý thuyết hệ động lực học (dynamical systems) và các mô hình không gian trạng thái liên tục (continuous state-space models). 
 
 \textbf{1. Ánh xạ Đệ quy dưới góc nhìn ODE:}
 Giả sử vector trạng thái ẩn tại bước đệ quy thứ $t$ là $\mathbf{z}_t \in \mathbb{R}^d$. Khi đi qua một khối Transformer lặp lại, trạng thái được cập nhật thông qua một hàm phi tuyến phức hợp $f_\theta$ (bao gồm Attention, FFN, và MoA):
@@ -754,7 +754,7 @@ với điều kiện ban đầu $\mathbf{z}(0) = \mathbf{z}_0$ (được khởi 
 
 \textbf{2. Định lý Điểm bất động Banach (Banach Fixed-Point Theorem):}
 Mục tiêu của quá trình suy luận (reasoning) là hội tụ về một trạng thái ổn định biểu diễn được câu trả lời. Theo định lý điểm bất động Banach, nếu ánh xạ cập nhật trạng thái là một \textit{toán tử co} (contraction mapping) trên không gian metric hoàn đủ $\mathbb{R}^d$, thì chuỗi $\mathbf{z}_t$ sẽ hội tụ về một điểm bất động duy nhất $\mathbf{z}^*$. 
-Để ép mạng hoạt động như một toán tử co, TRM áp dụng cơ chế Trung bình Động Hàm mũ (Exponential Moving Average - EMA) ở cuối mỗi vòng lặp đệ quy:
+Để ép mạng hoạt động như một toán tử co, AdaptTRM áp dụng cơ chế Trung bình Động Hàm mũ (Exponential Moving Average - EMA) ở cuối mỗi vòng lặp đệ quy:
 \begin{equation}
 \mathbf{z}_{t+1}' = \lambda \mathbf{z}_t + (1 - \lambda) \mathbf{z}_{t+1}
 \end{equation}
@@ -762,7 +762,7 @@ Việc nội suy (interpolation) này có tác dụng như một bộ giảm ch�
 
 \subsection{Toán học của Trình tối ưu hóa AdamW và Hàm Mất mát}
 
-\textbf{1. Hàm Mất mát Entropy Chéo Cực đại Hóa Khả năng (Maximum Likelihood Estimation):}
+\textbf{1. Maximum Likelihood Estimation:}
 Quá trình huấn luyện tinh chỉnh (SFT) dựa trên nguyên lý cực đại hóa khả năng (MLE). Với một chuỗi mục tiêu $Y = (y_1, y_2, \ldots, y_K)$ và ngữ cảnh $X$, hàm mất mát chuẩn là Entropy Chéo (Cross-Entropy Loss):
 \begin{equation}
 \mathcal{L}_{\text{CE}}(\theta) = - \frac{1}{K} \sum_{t=1}^{K} \log P_\theta(y_t \mid y_{<t}, X)
@@ -793,7 +793,7 @@ Việc đưa $\lambda \theta_{t-1}$ ra ngoài phân thức của $\hat{\mathbf{v
 \end{equation}
 
 \subsection{Huấn luyện Độ chính xác Hỗn hợp (Mixed Precision) và Gradient Underflow}
-Để tối đa hóa thông lượng tính toán (TFLOPS) trên Tensor Core của GPU và giảm 50\% lượng VRAM sử dụng, TRM sử dụng huấn luyện độ chính xác hỗn hợp (Mixed Precision FP16/FP32). Phép nhân ma trận (MatMul) trong Attention và FFN được tính ở dấu phẩy động 16-bit, nhưng quá trình cộng dồn gradient và AdamW được giữ ở 32-bit.
+Để tối đa hóa thông lượng tính toán (TFLOPS) trên Tensor Core của GPU và giảm 50\% lượng VRAM sử dụng, AdaptTRM sử dụng huấn luyện độ chính xác hỗn hợp (Mixed Precision FP16/FP32). Phép nhân ma trận (MatMul) trong Attention và FFN được tính ở dấu phẩy động 16-bit, nhưng quá trình cộng dồn gradient và AdamW được giữ ở 32-bit.
 
 Vấn đề toán học nghiêm trọng của FP16 là khoảng biểu diễn hẹp (dynamic range). Số thực nhỏ nhất lớn hơn $0$ có thể biểu diễn được là khoảng $5.96 \times 10^{-8}$ (đối với subnormal) và $6.10 \times 10^{-5}$ (đối với số chuẩn hóa). Trong mạng sâu, gradient lùi về các lớp đầu tiên thường bị suy giảm theo cấp số nhân (Vanishing Gradient), làm cho các giá trị gradient rơi vào vùng không thể biểu diễn, dẫn đến bị làm tròn về $0$ (Gradient Underflow).
 Mã nguồn khắc phục bằng kỹ thuật Dynamic Loss Scaling. Hàm mất mát $\mathcal{L}$ được nhân với một hằng số khuếch đại $S$ (khởi tạo lớn, ví dụ $S = 2^{16}$) trước khi lan truyền ngược:
@@ -802,22 +802,22 @@ Mã nguồn khắc phục bằng kỹ thuật Dynamic Loss Scaling. Hàm mất m
 \end{equation}
 Nhờ nhân $S$, giá trị gradient được tịnh tiến lên vùng an toàn của phổ biểu diễn FP16. Trước bước cập nhật tham số (optimizer step), các gradient sẽ được dịch ngược về tỷ lệ thật bằng cách chia cho $S$ trong không gian FP32. Nếu phát hiện giá trị vô cực (Infinity) hay NaN trong gradient do $S$ quá lớn, $S$ sẽ tự động bị giảm đi một nửa ($S \leftarrow S/2$) cho batch tiếp theo.
 
-\subsection{Phân tích Chặn Độ phức tạp Tính toán và Không gian (Complexity Bounds)}
-Một trong những lý do chính khiến TRM ưu việt cho việc triển khai trên thiết bị nhúng là các giới hạn chặt chẽ về độ phức tạp (Big-O Bounds).
+\subsection{Phân tích Độ phức tạp Tính toán và Không gian (Complexity Bounds)}
+Một trong những lý do chính khiến AdaptTRM ưu việt cho việc triển khai trên thiết bị nhúng là các giới hạn chặt chẽ về độ phức tạp (Big-O Bounds).
 
 \textbf{1. Độ phức tạp của Multi-Head Attention (MHA) so với Grouped Query Attention (GQA):}
 Với một chuỗi dài $T$ và chiều đặc trưng $d$, MHA tiêu chuẩn phải duy trì các phép chiếu Q, K, V có cùng số head $n_h$. Ma trận trọng số cần $\mathcal{O}(3 d^2)$ tham số. Bộ đệm KV-Cache trong lúc giải mã (inference) sẽ có kích thước:
 \begin{equation}
 \text{Memory}_{\text{KV}} = 2 \cdot B \cdot T \cdot n_h \cdot d_h \cdot \text{bytes\_per\_param}
 \end{equation}
-Bằng cách dùng GQA với số nhóm $n_{kv} < n_h$ (trong TRM $n_h=6$, $n_{kv}=2$), số lượng tham số chiếu $\mathbf{W}_{kv}$ giảm xuống $\frac{n_{kv}}{n_h}$ lần. Quan trọng hơn, không gian bộ nhớ KV-Cache giảm đi đúng $n_h / n_{kv} = 3$ lần, giải phóng trực tiếp nút thắt băng thông bộ nhớ (memory bandwidth bottleneck), cho phép tăng tốc độ sinh từ vựng (tokens per second). Tổng số phép tính FLOPs cho một khối chú ý rút xuống còn $\mathcal{O}\left(T \cdot d^2 \cdot \left(1 + 2 \frac{n_{kv}}{n_h}\right) + T^2 \cdot d\right)$.
+Bằng cách dùng GQA với số nhóm $n_{kv} < n_h$ (trong AdaptTRM $n_h=6$, $n_{kv}=2$), số lượng tham số chiếu $\mathbf{W}_{kv}$ giảm xuống $\frac{n_{kv}}{n_h}$ lần. Quan trọng hơn, không gian bộ nhớ KV-Cache giảm đi đúng $n_h / n_{kv} = 3$ lần, giải phóng trực tiếp nút thắt băng thông bộ nhớ (memory bandwidth bottleneck), cho phép tăng tốc độ sinh từ vựng (tokens per second). Tổng số phép tính FLOPs cho một khối chú ý rút xuống còn $\mathcal{O}\left(T \cdot d^2 \cdot \left(1 + 2 \frac{n_{kv}}{n_h}\right) + T^2 \cdot d\right)$.
 
 \textbf{2. Độ phức tạp của Cơ chế Đệ quy:}
-Nếu mở rộng một mạng $L$ lớp thành một đường ống truyền thẳng, số lượng tham số tỉ lệ tuyến tính $\mathcal{O}(L \cdot d^2)$. Trong TRM, vì trọng số $\theta$ được chia sẻ (weight tied) qua $R$ vòng lặp đệ quy và mỗi vòng có $C$ chu kỳ, tổng số lượng tham số hoàn toàn không phụ thuộc vào độ sâu hiệu dụng $L_{\text{eff}} = R \times C$:
+Nếu mở rộng một mạng $L$ lớp thành một đường ống truyền thẳng, số lượng tham số tỉ lệ tuyến tính $\mathcal{O}(L \cdot d^2)$. Trong AdaptTRM, vì trọng số $\theta$ được chia sẻ (weight tied) qua $R$ vòng lặp đệ quy và mỗi vòng có $C$ chu kỳ, tổng số lượng tham số hoàn toàn không phụ thuộc vào độ sâu hiệu dụng $L_{\text{eff}} = R \times C$:
 \begin{equation}
-|\Theta_{\text{TRM}}| = \mathcal{O}(d_{vocab} \cdot d + d^2_{\text{attn}} + d \cdot d_{\text{ff}}) = \mathcal{O}(1) \text{ w.r.t } L_{\text{eff}}
+|\Theta_{\text{AdaptTRM}}| = \mathcal{O}(d_{vocab} \cdot d + d^2_{\text{attn}} + d \cdot d_{\text{ff}}) = \mathcal{O}(1) \text{ w.r.t } L_{\text{eff}}
 \end{equation}
-Điều này cho phép TRM với $\sim 7M$ tham số mô phỏng năng lực biểu diễn của các mạng hàng chục triệu tham số, đánh đổi bằng số lần thực thi phép toán (Compute Time) tăng lên tuyến tính $\mathcal{O}(L_{\text{eff}})$. Tuy nhiên, với các thiết bị vi xử lý giới hạn SRAM nhưng CPU/GPU mạnh, việc đánh đổi Thời gian (Time) để lấy Không gian (Space) là sự lựa chọn tối ưu theo lý thuyết độ phức tạp không gian (Space Complexity Theory).
+Điều này cho phép AdaptTRM với $\sim 7M$ tham số mô phỏng năng lực biểu diễn của các mạng hàng chục triệu tham số, đánh đổi bằng số lần thực thi phép toán (Compute Time) tăng lên tuyến tính $\mathcal{O}(L_{\text{eff}})$. Tuy nhiên, với các thiết bị vi xử lý giới hạn SRAM nhưng CPU/GPU mạnh, việc đánh đổi Thời gian (Time) để lấy Không gian (Space) là sự lựa chọn tối ưu theo lý thuyết độ phức tạp không gian (Space Complexity Theory).
 
 \subsection{Cơ sở Phương pháp luận về KL-Divergence trong Đánh giá Đa Nhiệm}
 Mục tiêu đánh giá không chỉ đo lường việc mô hình đoán trúng bao nhiêu câu (Accuracy/F1), mà còn đo lường độ lệch giữa phân phối suy luận của mô hình và phân phối thế giới thực.
@@ -825,7 +825,7 @@ Gọi phân phối xác suất dự đoán của mô hình là $P_{\theta}(y \mi
 \begin{equation}
 D_{\text{KL}}(P_{\text{true}} \parallel P_{\theta}) = \sum_{y \in Y} P_{\text{true}}(y \mid x) \log\left(\frac{P_{\text{true}}(y \mid x)}{P_{\theta}(y \mid x)}\right)
 \end{equation}
-Trong thực nghiệm, việc tối thiểu hóa hàm $\mathcal{L}_{\text{CE}}$ chính là tối thiểu hóa $D_{\text{KL}}$. Để đảm bảo độ bền vững (robustness) của TRM khi chuyển miền từ dữ liệu chung sang tài chính chuyên sâu, các độ đo Weighted F1 và Exact Match được thiết lập. 
+Trong thực nghiệm, việc tối thiểu hóa hàm $\mathcal{L}_{\text{CE}}$ chính là tối thiểu hóa $D_{\text{KL}}$. Để đảm bảo độ bền vững (robustness) của AdaptTRM khi chuyển miền từ dữ liệu chung sang tài chính chuyên sâu, các độ đo Weighted F1 và Exact Match được thiết lập. 
 Phương pháp "Weighted F1" xử lý hiệu ứng mất cân bằng phân phối $P(Y)$:
 \begin{equation}
 F1_{\text{weighted}} = \sum_{c=1}^{C} W_c \cdot F1_c, \quad \text{với } W_c = \frac{N_c}{\sum N_i}
@@ -834,7 +834,7 @@ Cách tiếp cận này trừng phạt nghiêm khắc các mô hình bị sụp 
 
 \subsection{Khảo sát Định lý Biểu diễn Phổ quát trong Không gian Đệ quy}
 Mọi kiến trúc mạng nơ-ron phải thỏa mãn Định lý Biểu diễn Phổ quát (Universal Approximation Theorem - UAT). UAT truyền thống (Cybenko, 1989) khẳng định một mạng nơ-ron truyền thẳng với ít nhất một lớp ẩn phi tuyến rộng tùy ý có thể xấp xỉ bất kỳ hàm liên tục nào. 
-Nhưng TRM giới hạn độ rộng $d$ cực kỳ hẹp. Do đó, TRM đạt được khả năng biểu diễn phổ quát dựa trên UAT dành cho mạng siêu sâu (Depth-based UAT) và mạng phản hồi (Recurrent UAT). Bằng cách tái sử dụng khối Transformer $R$ lần, mô hình định nghĩa hàm xấp xỉ dưới dạng một hàm hợp (composition of functions):
+Nhưng AdaptTRM giới hạn độ rộng $d$ cực kỳ hẹp. Do đó, AdaptTRM đạt được khả năng biểu diễn phổ quát dựa trên UAT dành cho mạng siêu sâu (Depth-based UAT) và mạng phản hồi (Recurrent UAT). Bằng cách tái sử dụng khối Transformer $R$ lần, mô hình định nghĩa hàm xấp xỉ dưới dạng một hàm hợp (composition of functions):
 \begin{equation}
 \mathcal{F}(x) = \left( \mathcal{H}_\theta^{(R)} \circ \mathcal{H}_\theta^{(R-1)} \circ \ldots \circ \mathcal{H}_\theta^{(1)} \right)(x)
 \end{equation}

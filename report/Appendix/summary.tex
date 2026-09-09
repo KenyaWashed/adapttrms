@@ -1,6 +1,19 @@
 \chapter*{Tóm tắt}
 \label{summary}
 
+\begin{enumerate}
+    \item \textbf{Giới thiệu vấn đề:} Các mô hình ngôn ngữ lớn (LLMs) hiện nay gặp nhiều khó khăn khi áp dụng vào lĩnh vực tài chính do đặc thù thuật ngữ phức tạp và đòi hỏi năng lực suy luận đa bước với độ chính xác tuyệt đối. Việc huấn luyện các LLMs chuyên ngành từ đầu đòi hỏi chi phí tính toán khổng lồ, trong khi phương pháp tiền huấn luyện thích ứng miền (DAPT) thông thường lại gây ra hiện tượng Catastrophic forgetting, làm suy giảm năng lực tương tác của mô hình.
+    
+    \item \textbf{Mục tiêu đề tài:} Nghiên cứu và đề xuất một phương pháp mới nhằm nâng cao độ chính xác, năng lực suy luận đa bước và khả năng tổng hợp thông tin chuyên sâu của các mô hình học sâu trong tài chính với chi phí tài nguyên phần cứng thấp nhất.
+    
+    \item \textbf{Phương pháp và giải pháp:} Đề tài đề xuất một hướng xử lý chuyển đổi các dữ liệu tài chính thô (raw text) thành định dạng tác vụ (tasks) đọc hiểu (Reading Comprehension). Trọng tâm là sự kết hợp thiết kế kiến trúc Mô hình Suy luận Đệ quy Nhỏ gọn (Tiny Recursive Model - TRM) với khoảng vài chục triệu tham số, tích hợp cơ chế Giám sát Sâu (Deep Supervision) và các cổng MoAs và mô-đun xử lý số học. Hệ thống được đánh giá tự động trên 5 bộ ngữ liệu tiêu chuẩn: NER, FPB, FiQA\_SA, Headline và ConvFinQA.
+    
+    \item \textbf{Kết quả chính:} Thực nghiệm minh chứng phương pháp mới với vài chục triệu tham số đã tiệm cận khả năng các mô hình ngôn ngữ lớn phổ biến được nêu trong bài báo \cite{cheng2023adapting} (như LLaMA-7B và DAPT-7B), đạt độ chính xác ấn tượng 62.6\% trên tác vụ phân loại Headline và 48.2\% trên tác vụ FiQA\_SA.
+    
+    \item \textbf{Kết luận:} Thành công của đề tài khẳng định việc tối ưu hóa cơ chế suy luận đệ quy có thể bù đắp hiệu quả cho sự thiếu hụt về quy mô tham số, mở ra cơ hội triển khai các hệ thống AI phân tích tài chính cục bộ (on-premise) bảo mật và tiết kiệm chi phí cho doanh nghiệp.
+\end{enumerate}
+
+
 % Giới hạn 200-300 từ, sử dụng văn phong học thuật, ngắn gọn, khách quan, viết liền mạch, không gạch đầu dòng.
 
 % Hướng dẫn trình bày tóm tắt:
